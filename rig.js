@@ -6,6 +6,7 @@
   const SLIDERS = [
     { key: "headX",      label: "頭部左右",   min: -1, max: 1, def: 0 },
     { key: "headY",      label: "頭部上下",   min: -1, max: 1, def: 0 },
+    { key: "headZ",      label: "頭部歪斜",   min: -1, max: 1, def: 0 },
     { key: "eyeOpen",    label: "眼睛睜開",   min: 0,  max: 1, def: 1 },
     { key: "mouthOpen",  label: "嘴巴張開",   min: 0,  max: 1, def: 0 },
     { key: "breath",     label: "呼吸強度",   min: 0,  max: 1, def: 0.6 },
@@ -259,6 +260,23 @@
     ctx.translate(px, py); ctx.rotate(rad); ctx.translate(-px, -py);
   }
 
+  // 胸口呼吸：身體切橫條，腰以下不動，往上逐漸抬起，胸口那段稍微變寬
+  function drawBody(im, chest, b) {
+    const base = ctx.getTransform(), step = 6, y1 = Math.min(im.height, chest.waist + 40);
+    const smooth = t => t * t * (3 - 2 * t);
+    for (let y = 0; y < y1; y += step) {
+      const yc = y + step / 2;
+      const w = smooth(Math.max(0, Math.min(1, (chest.waist - yc) / (chest.waist - chest.y))));
+      const g = Math.exp(-(((yc - chest.y) / (chest.spread || 90)) ** 2));
+      ctx.setTransform(base);
+      ctx.translate(0, -b * chest.lift * w);
+      scaleAround(chest.cx, yc, 1 + b * (chest.swell || 0) * g, 1);
+      ctx.drawImage(im, 0, y, im.width, step + 1, 0, y, im.width, step + 1);
+    }
+    ctx.setTransform(base);
+    ctx.drawImage(im, 0, y1, im.width, im.height - y1, 0, y1, im.width, im.height - y1);
+  }
+
   function applyCamera(ct) {
     ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
     const [cw, ch] = rig.canvas;
@@ -328,6 +346,8 @@
   }
 
   let last = performance.now(), fpsAcc = 0, fpsN = 0, drawMs = 0;
+  const phys = { px: 0, v: 0, tilt: 0, tv: 0, a: 0, av: 0 };
+  const sm = { headX: 0, headY: 0, headZ: 0 };
   const fpsEl = document.getElementById("fps");
 
   function frame(now) {
@@ -362,8 +382,28 @@
     const mouth = params.mouthOpen;
     // 閒置時頭會自己輕微動（週期 7.3／5.1 秒，和呼吸 3.6、髮擺 2.8、鏡頭 10 秒錯開）
     const idle = auto ? (tune.idleHead || 0) : 0;
-    const hx = Math.max(-1, Math.min(1, params.headX + idle * (Math.sin(autoT * 2 * Math.PI / 7.3) + 0.4 * Math.sin(autoT * 2 * Math.PI / 2.9 + 2))));
-    const hy = Math.max(-1, Math.min(1, params.headY + idle * 0.6 * Math.sin(autoT * 2 * Math.PI / 5.1 + 1)));
+    // 拉桿值平滑跟隨（頭不會瞬移，頭髮物理也比較自然）
+    const ks = 1 - Math.exp(-dt * 7);
+    for (const key of ["headX", "headY", "headZ"]) sm[key] += (params[key] - sm[key]) * ks;
+    const hx = Math.max(-1, Math.min(1, sm.headX + idle * (Math.sin(autoT * 2 * Math.PI / 7.3) + 0.4 * Math.sin(autoT * 2 * Math.PI / 2.9 + 2))));
+    const hy = Math.max(-1, Math.min(1, sm.headY + idle * 0.6 * Math.sin(autoT * 2 * Math.PI / 5.1 + 1)));
+    // 歪頭（Z 軸）：拉桿＋閒置時自己輕輕歪（6.1 秒），左右轉頭時也順勢歪一點
+    const tiltDeg = (tune.tiltDeg || 0) * Math.max(-1.2, Math.min(1.2,
+      sm.headZ + idle * 0.9 * Math.sin(autoT * 2 * Math.PI / 6.1 + 0.5) + (tune.tiltFromX || 0) * hx));
+    // 頭髮物理：彈簧＋阻尼，被頭的加速度和歪頭甩動（頭停下時會甩過頭再晃回來）
+    const headPx = hx * tune.headShift, dtS = Math.max(dt, 1e-3);
+    const hv = (headPx - phys.px) / dtS, ha = (hv - phys.v) / dtS;
+    const tv = (tiltDeg - phys.tilt) / dtS, ta = (tv - phys.tv) / dtS;
+    phys.px = headPx; phys.v = hv; phys.tilt = tiltDeg; phys.tv = tv;
+    if (tune.hairPhysics && dt > 0) {
+      const K = tune.hairPhysics.k || 27, C = 2 * (tune.hairPhysics.damp || 0.22) * Math.sqrt(K);
+      const drive = -(tune.hairPhysics.push || 0.22) * ha - (tune.hairPhysics.tiltPush || 0.9) * ta;
+      for (let n = 0; n < 2; n++) {           // 半步積分兩次，比較穩
+        const h = dt / 2, acc = drive - K * phys.a - C * phys.av;
+        phys.av += acc * h; phys.a += phys.av * h;
+      }
+      phys.a = Math.max(-4, Math.min(4, phys.a));
+    }
     // 燈光：朝目標值平滑變化；剛開燈時閃兩下
     const nowS = performance.now() / 1000, sinceSwitch = nowS - switchT;
     // 關燈：約 1.5 秒慢慢暗下；開燈：先不穩地閃兩下（0.8 秒），再約 1 秒慢慢亮到全亮
@@ -419,7 +459,12 @@
       // 1) 視差（越前面移越多，背景反向）
       ctx.translate(vx * tune.parallax * pdepth, vy * tune.parallax * pdepth * 0.6);
 
-      if (p.group === "body" || p.group === "head") {
+      const chest = tune.chest;
+      if (chest && (p.group === "body" || p.group === "head")) {
+        // 2) 胸口呼吸：頭和手跟著胸口一起抬起；身體在 drawBody 裡只讓胸口那段鼓起
+        if (p.group === "head") ctx.translate(0, -breathWave * chest.lift);
+        else rotateAround(chest.cx, chest.waist, -tiltDeg * (tune.tiltBody || 0) * Math.PI / 180);   // 身體反方向一點點
+      } else if (p.group === "body" || p.group === "head") {
         // 2) 呼吸：身體以腳底為軸輕微縮放，頭跟著胸口上下
         if (p.group === "body" || tune.breathTogether) {
           // breathTogether：頭和身體用同一個變形，彼此不錯開
@@ -434,11 +479,12 @@
         const shift = tune.headShift + tune.headDepthShift * depth;
         ctx.translate(hx * shift, hy * shift * 0.7);
         scaleAround(hpx, hpy, 1 - tune.headSquash * Math.abs(hx), 1 - tune.headSquash * 0.75 * Math.abs(hy));
+        if (tiltDeg) rotateAround(hpx, hpy, tiltDeg * Math.PI / 180);
       }
       // 4) 部件自己的變形
       if (p.sway) {
         const [sx, sy] = p.sway.pivot;
-        const deg = Math.sin(hairWave + (p.sway.phase || 0)) * p.sway.deg * params.hair;
+        const deg = (Math.sin(hairWave + (p.sway.phase || 0)) * p.sway.deg + phys.a * (p.sway.phys ?? 1)) * params.hair;
         rotateAround(sx, sy, deg * Math.PI / 180);
       }
       if (p.role === "eye_open" && p.pivot && p.squash !== false) {
@@ -450,7 +496,8 @@
         scaleAround(p.pivot[0], p.pivot[1], 1, 0.5 + 0.5 * t);
       }
       const [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
-      ctx.drawImage(im, ox, oy);
+      if (chest && p.group === "body") drawBody(im, chest, breathWave);
+      else ctx.drawImage(im, ox, oy);
     }
     if (lightLevel < 0.999) {
       // 夜色：乘法混色，把整張畫面壓暗並偏藍（月光）
