@@ -100,6 +100,7 @@
           ? `這個頁面擋住了陀螺儀，請改開：<a href="${home}" target="_blank" rel="noopener">${home.replace(/^https:\/\//, "")}</a>`
           : "沒有收到陀螺儀資料（裝置可能沒有陀螺儀）", 8000);
       }, 1500);
+      if (typeof DeviceMotionEvent !== "undefined" && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().catch(() => {});
     } catch (err) { setGyroMsg(`無法使用陀螺儀：${err.message}`); }
   });
 
@@ -123,6 +124,72 @@
   function closePanel() { panel.classList.remove("open"); if (tPanel) tPanel.classList.remove("on"); resize(false); }
   if (closeBtn) closeBtn.addEventListener("click", closePanel);
 
+  // ---------- 反應動畫與待機小劇場 ----------
+  // act：疊加在頭部與眼睛上的「演技」偏移，每幀由 updateAct() 算出
+  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1 };
+  let lastInteract = performance.now() / 1000, nextShow = 0, taps = [], reaction = null, idleShow = null, kick = 0;
+  function touched() { lastInteract = performance.now() / 1000; if (idleShow && idleShow.kind === "doze") wake(); else idleShow = null; }
+  function react(kind) { reaction = { kind, t0: performance.now() / 1000, side: Math.random() < 0.5 ? -1 : 1 }; }
+  function wake() { idleShow = null; react("startle"); kick += 4; }
+  const sstep = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  const bump = (t, a, b, c, d) => sstep((t - a) / (b - a)) * (1 - sstep((t - c) / (d - c)));   // a→b 漸入，c→d 漸出
+  function updateAct(now, dt) {
+    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1 };
+    // 反應
+    if (reaction) {
+      const t = now - reaction.t0, sd = reaction.side;
+      if (reaction.kind === "pat") {          // 摸頭：閉眼瞇一下、頭往手的方向歪、微微臉紅
+        const k = bump(t, 0, 0.25, 1.4, 2.0);
+        o.eye = 1 - 0.92 * bump(t, 0.05, 0.2, 1.1, 1.4); o.tilt = 0.9 * k * sd; o.hy = 0.25 * k; o.blush = 0.55 * k;
+        if (t > 2) reaction = null;
+      } else if (reaction.kind === "shy") {   // 連點：害羞，頭轉開低下、臉紅、偷看一眼
+        const k = bump(t, 0, 0.35, 3.2, 4.2);
+        o.hx = -0.85 * k * sd + 0.5 * bump(t, 1.8, 2.1, 2.5, 2.8) * sd; o.hy = 0.5 * k; o.tilt = -0.8 * k * sd; o.blush = k;
+        o.eye = 1 - 0.5 * k;
+        if (t > 4.2) reaction = null;
+      } else if (reaction.kind === "startle") {  // 嚇醒／被搖：頭猛抬、眼睛睜大
+        const k = bump(t, 0, 0.08, 0.5, 1.4);
+        o.hy = -0.45 * k; o.tilt = 0.3 * k * sd;
+        if (t > 1.4) reaction = null;
+      }
+    }
+    // 待機小劇場：很久沒人碰 → 東張西望／哼歌搖頭／打瞌睡
+    const R = rig.react || {}, idleFor = now - lastInteract;
+    if (!idleShow && !reaction && magicT < 0 && autoBox.checked) {
+      if (idleFor > (R.dozeAfter || 50)) idleShow = { kind: "doze", t0: now };
+      else if (idleFor > (R.idleAfter || 25) && now > nextShow) {
+        idleShow = { kind: Math.random() < 0.5 ? "look" : "hum", t0: now };
+        nextShow = now + 12;                                  // 演完後隔一陣子再演下一段
+      }
+    }
+    if (idleShow) {
+      const t = now - idleShow.t0;
+      if (idleShow.kind === "look") {          // 東張西望：看左 → 看右 → 回來
+        o.hx = -0.8 * bump(t, 0, 0.8, 2.0, 2.6) + 0.8 * bump(t, 2.4, 3.2, 4.4, 5.2); o.hy = -0.15 * bump(t, 0, 1, 4.4, 5.2);
+        if (t > 5.4) idleShow = null;
+      } else if (idleShow.kind === "hum") {    // 哼歌：頭跟著節拍左右歪
+        const k = bump(t, 0, 0.8, 5.2, 6);
+        o.tilt = 1.1 * k * Math.sin(t * Math.PI * 1.6); o.hx = 0.2 * k * Math.sin(t * Math.PI * 0.8);
+        if (t > 6) idleShow = null;
+      } else {                                 // 打瞌睡：眼皮慢慢垂、頭往下點，偶爾驚醒一下又睡回去
+        const k = sstep(t / 4), nod = (t % 9) > 7.8 ? -1 : 0;
+        o.eye = nod ? 1 : 1 - k; o.hy = 0.7 * k + nod * 0.6 * k; o.tilt = 0.8 * k; o.breath = 1 + 0.6 * k;
+        if (nod && !idleShow.nodded) { kick += 3; idleShow.nodded = true; }
+        if (!nod) idleShow.nodded = false;
+      }
+    }
+    const e = 1 - Math.exp(-dt * 6);
+    for (const key in o) act[key] += (o[key] - act[key]) * (key === "eye" ? 1 - Math.exp(-dt * 18) : e);
+  }
+
+  // 搖手機：頭髮大甩一下、嚇一跳（Android 直接可用；iOS 跟陀螺儀一起要權限）
+  let lastShake = 0;
+  window.addEventListener("devicemotion", e => {
+    const a = e.acceleration || {}, m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    const now = performance.now() / 1000;
+    if (m > 16 && now - lastShake > 1.2) { lastShake = now; kick += (a.x || 1) > 0 ? 8 : -8; touched(); react("startle"); }
+  });
+
   // 點一下：點到燈＝開關燈，點別的地方＝眨眼
   let lightOn = true, lightLevel = 1, switchT = -1, tapBlink = -1, down = null;
   const lightBtn = document.getElementById("light");
@@ -138,6 +205,7 @@
   // 拖曳轉視角：手指（或按住滑鼠）左右滑＝轉房間；放開後停一下再慢慢回正
   let drag = null, releasedAt = -1;
   canvas.addEventListener("pointerdown", e => {
+    touched();
     down = { x: e.clientX, y: e.clientY, t: performance.now() };
     if (!gyroOn) drag = { x: e.clientX, y: e.clientY, mx: mouse.x, my: mouse.y };
     canvas.setPointerCapture(e.pointerId);
@@ -153,7 +221,14 @@
     const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     const ix = ((e.clientX - r.left) * dpr - view.ox) / view.s, iy = ((e.clientY - r.top) * dpr - view.oy) / view.s;
     const hit = (rig.ambient?.lights || []).some(L => Math.hypot(ix - L.x, iy - L.y) < Math.max(70, L.r * 0.7));
-    if (hit) toggleLight(); else tapBlink = performance.now() / 1000;
+    touched();
+    if (hit) { toggleLight(); return; }
+    if (reaction && reaction.kind === "startle" && performance.now() / 1000 - reaction.t0 < 0.8) return;   // 這一下是把她叫醒
+    const now = performance.now() / 1000, H = rig.react?.head;
+    taps = taps.filter(t => now - t < 1.6); taps.push(now);
+    if (taps.length >= 3) { react("shy"); taps = []; kick += 2; return; }        // 連點三下＝害羞
+    if (H && Math.hypot(ix - H[0], iy - H[1]) < H[2]) { react("pat"); kick += 1.5; return; }  // 點頭＝摸頭
+    tapBlink = now; kick += 1;
   });
 
   window.addEventListener("pointermove", e => {
@@ -165,6 +240,7 @@
       return;
     }
     if (e.pointerType !== "mouse") return;    // 觸控只在拖曳時轉視角
+    if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) lastInteract = performance.now() / 1000;
     const r = canvas.getBoundingClientRect();
     mouse.x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
     mouse.y = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
@@ -217,7 +293,7 @@
   // ---------- 畫布 ----------
   let view = { s: 1, ox: 0, oy: 0 }, viewTarget = null;
   function resize(snap = true) {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, [3, 1.5, 1.1][perfLevel || 0]);
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
@@ -307,7 +383,7 @@
     const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
     return sm((t - 0.9) / 1.2) * (1 - sm((t - 7) / 2));
   }
-  function startMagic() { if (magicT < 0) { magicT = autoT; ribbons = null; } }
+  function startMagic() { touched(); if (magicT < 0) { magicT = autoT; ribbons = null; } }
   function magicCircle(R, color) {          // 預先畫成一張圖，每幀只旋轉貼上
     if (circleCv) return circleCv;
     const S = Math.ceil(R * 2.2), c = document.createElement("canvas"); c.width = c.height = S;
@@ -429,7 +505,8 @@
         x: x0 + Math.random() * (x1 - x0), y: y0 + Math.random() * (y1 - y0),
         r: 1.5 + Math.random() * 3, ph: Math.random() * 6.28, sp: 4 + Math.random() * 10, z: Math.random() }));
       applyCamera(ct);
-      for (const q of dust) {
+      const nd = perfLevel ? Math.ceil(dust.length / (perfLevel * 2)) : dust.length;
+      for (let di = 0; di < nd; di++) { const q = dust[di];
         q.y -= q.sp * dt; q.x += Math.sin(t * 0.6 + q.ph) * 6 * dt;
         if (q.y < y0) { q.y = y1; q.x = x0 + Math.random() * (x1 - x0); }
         const d = -0.5 + q.z * 0.6;   // 灰塵在牆和人物之間
@@ -445,14 +522,23 @@
   let last = performance.now(), fpsAcc = 0, fpsN = 0, drawMs = 0;
   const phys = { px: 0, v: 0, tilt: 0, tv: 0, a: 0, av: 0 };
   const sm = { headX: 0, headY: 0, headZ: 0 };
+  const gaze = { x: 0, y: 0 };
+  let breathPh = 0, perfLevel = 0, perfAcc = 0, perfN = 0, perfSlow = 0;
   const fpsEl = document.getElementById("fps");
 
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     fpsAcc += dt; fpsN++;
+    // 效能保護：連續 3 秒平均低於 45 fps → 降一級（降解析度、少灰塵、背景少切幾條）
+    perfAcc += dt; perfN++;
+    if (perfAcc >= 1) {
+      const f = perfN / perfAcc; perfAcc = 0; perfN = 0;
+      perfSlow = f < 45 && !document.hidden ? perfSlow + 1 : 0;
+      if (perfSlow >= 3 && perfLevel < 2) { perfLevel++; perfSlow = 0; resize(true); }
+    }
     if (fpsAcc >= 0.5) {
-      fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · 每幀 ${drawMs.toFixed(1)}ms`;
+      fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · 每幀 ${drawMs.toFixed(1)}ms${perfLevel ? ` · 省電 ${perfLevel}` : ""}`;
       fpsAcc = 0; fpsN = 0;
     }
     const t0 = performance.now();
@@ -473,21 +559,26 @@
     mouse.sx += ((auto ? mouse.x : 0) - mouse.sx) * k;
     mouse.sy += ((auto ? mouse.y : 0) - mouse.sy) * k;
 
-    const breathWave = Math.sin(autoT * 2 * Math.PI / tune.breathPeriod) * params.breath;
+    updateAct(performance.now() / 1000, dt);
+    breathPh += dt * 2 * Math.PI / (tune.breathPeriod * act.breath);   // 打瞌睡時呼吸變慢變深
+    const breathWave = Math.sin(breathPh) * params.breath * (0.85 + 0.15 * act.breath);
     const hairWave = autoT * 2 * Math.PI / tune.hairPeriod;
     const magic = magicLevel(), magicAge = magicT >= 0 ? autoT - magicT : -1;
-    const eye = (magicAge >= 0 && magicAge < 1.1) ? 0 : params.eyeOpen * blinkFactor();   // 施法前先閉眼聚氣
+    const eye = (magicAge >= 0 && magicAge < 1.1) ? 0 : params.eyeOpen * blinkFactor() * act.eye;   // 施法前先閉眼聚氣
     const mouth = params.mouthOpen;
     // 閒置時頭會自己輕微動（週期 7.3／5.1 秒，和呼吸 3.6、髮擺 2.8、鏡頭 10 秒錯開）
     const idle = auto ? (tune.idleHead || 0) : 0;
     // 拉桿值平滑跟隨（頭不會瞬移，頭髮物理也比較自然）
     const ks = 1 - Math.exp(-dt * 7);
     for (const key of ["headX", "headY", "headZ"]) sm[key] += (params[key] - sm[key]) * ks;
-    const hx = Math.max(-1, Math.min(1, sm.headX + idle * (Math.sin(autoT * 2 * Math.PI / 7.3) + 0.4 * Math.sin(autoT * 2 * Math.PI / 2.9 + 2))));
-    const hy = Math.max(-1, Math.min(1, sm.headY + idle * 0.6 * Math.sin(autoT * 2 * Math.PI / 5.1 + 1)));
+    const look = (tune.lookAtYou ?? 0.3) * (1 - Math.min(1, Math.abs(act.hx) * 2));   // 害羞／東張西望時不看你
+    gaze.x += ((mouse.sx * look) - gaze.x) * (1 - Math.exp(-dt * 3));
+    gaze.y += ((mouse.sy * look * 0.6) - gaze.y) * (1 - Math.exp(-dt * 3));
+    const hx = Math.max(-1, Math.min(1, act.hx + gaze.x + sm.headX + idle * (Math.sin(autoT * 2 * Math.PI / 7.3) + 0.4 * Math.sin(autoT * 2 * Math.PI / 2.9 + 2))));
+    const hy = Math.max(-1, Math.min(1, act.hy + gaze.y + sm.headY + idle * 0.6 * Math.sin(autoT * 2 * Math.PI / 5.1 + 1)));
     // 歪頭（Z 軸）：拉桿＋閒置時自己輕輕歪（6.1 秒），左右轉頭時也順勢歪一點
     const tiltDeg = (tune.tiltDeg || 0) * Math.max(-1.2, Math.min(1.2,
-      sm.headZ + idle * 0.9 * Math.sin(autoT * 2 * Math.PI / 6.1 + 0.5) + (tune.tiltFromX || 0) * hx));
+      act.tilt + sm.headZ + idle * 0.9 * Math.sin(autoT * 2 * Math.PI / 6.1 + 0.5) + (tune.tiltFromX || 0) * hx));
     // 頭髮物理：彈簧＋阻尼，被頭的加速度和歪頭甩動（頭停下時會甩過頭再晃回來）
     const headPx = hx * tune.headShift, dtS = Math.max(dt, 1e-3);
     const hv = (headPx - phys.px) / dtS, ha = (hv - phys.v) / dtS;
@@ -496,11 +587,13 @@
     if (tune.hairPhysics && dt > 0) {
       const K = tune.hairPhysics.k || 27, C = 2 * (tune.hairPhysics.damp || 0.22) * Math.sqrt(K);
       const drive = -(tune.hairPhysics.push || 0.22) * ha - (tune.hairPhysics.tiltPush || 0.9) * ta;
+      if (kick) { phys.av += kick * 6; kick = 0; }   // 點擊／搖手機的瞬間衝量
       for (let n = 0; n < 2; n++) {           // 半步積分兩次，比較穩
         const h = dt / 2, acc = drive - K * phys.a - C * phys.av;
         phys.av += acc * h; phys.a += phys.av * h;
       }
-      phys.a = Math.max(-4, Math.min(4, phys.a));
+      const mx = tune.hairPhysics.max || 4;
+      phys.a = Math.max(-mx, Math.min(mx, phys.a));
     }
     // 燈光：朝目標值平滑變化；剛開燈時閃兩下
     const nowS = performance.now() / 1000, sinceSwitch = nowS - switchT;
@@ -543,7 +636,7 @@
       if (p.depthRamp) {
         const [d0, d1] = p.depthRamp, ch = rig.canvas[1];
         const [ox, oy] = p.offset || [0, 0];
-        const N = p.strips || 64, sh = im.height / N, base = ctx.getTransform();
+        const N = (p.strips || 64) >> (perfLevel || 0), sh = im.height / N, base = ctx.getTransform();
         for (let i = 0; i < N; i++) {
           const sy = i * sh, t = Math.max(0, Math.min(1, (oy + sy + sh / 2) / ch));
           const d = d0 + (d1 - d0) * t;
@@ -598,6 +691,14 @@
       const [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
       if (chest && p.group === "body") drawBody(im, chest, breathWave);
       else ctx.drawImage(im, ox, oy);
+      if (p.role && p.role.startsWith("mouth") && act.blush > 0.01 && rig.react?.cheeks) {
+        const r = rig.react.blushR || 26;
+        for (const [cx, cy] of rig.react.cheeks) {
+          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+          g.addColorStop(0, `rgba(255,90,130,${0.42 * act.blush})`); g.addColorStop(1, "rgba(255,90,130,0)");
+          ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+        }
+      }
     }
     drawMagicFront(vx, vy, ct, magic, dt);
     if (lightLevel < 0.999) {
