@@ -9,9 +9,9 @@
     { key: "eyeOpen",    label: "眼睛睜開",   min: 0,  max: 1, def: 1 },
     { key: "mouthOpen",  label: "嘴巴張開",   min: 0,  max: 1, def: 0 },
     { key: "breath",     label: "呼吸強度",   min: 0,  max: 1, def: 0.6 },
-    { key: "hair",       label: "頭髮擺動強度", min: 0, max: 1, def: 0.6 },
-    { key: "motion",     label: "動作幅度（視差／鏡頭）", min: 0, max: 2, def: 1 },
-    { key: "ambient",    label: "房間動態（燈光／灰塵）", min: 0, max: 1, def: 0.7 },
+    { key: "hair",       label: "頭髮擺動", min: 0, max: 1, def: 0.6 },
+    { key: "motion",     label: "動作幅度", min: 0, max: 2, def: 1 },
+    { key: "ambient",    label: "房間動態", min: 0, max: 1, def: 0.7 },
   ];
   const EYE_CLOSED_BELOW = 0.2;   // 低於此值換閉眼圖
   const MOUTH_OPEN_ABOVE = 0.3;   // 高於此值換張嘴圖
@@ -114,9 +114,12 @@
   for (const b of document.querySelectorAll("#tools [data-proxy]"))
     b.addEventListener("click", () => { document.getElementById(b.dataset.proxy).click(); syncTools(); });
   const tPanel = document.getElementById("tPanel");
-  if (tPanel) tPanel.addEventListener("click", () => { panel.classList.toggle("open"); tPanel.classList.toggle("on", panel.classList.contains("open")); });
+  if (tPanel) tPanel.addEventListener("click", () => {
+    panel.classList.toggle("open"); tPanel.classList.toggle("on", panel.classList.contains("open"));
+    setTimeout(() => resize(false), 30);
+  });
   const closeBtn = document.getElementById("closePanel");
-  function closePanel() { panel.classList.remove("open"); if (tPanel) tPanel.classList.remove("on"); }
+  function closePanel() { panel.classList.remove("open"); if (tPanel) tPanel.classList.remove("on"); resize(false); }
   if (closeBtn) closeBtn.addEventListener("click", closePanel);
 
   // 點一下：點到燈＝開關燈，點別的地方＝眨眼
@@ -209,18 +212,26 @@
   }
 
   // ---------- 畫布 ----------
-  let view = { s: 1, ox: 0, oy: 0 };
-  function resize() {
+  let view = { s: 1, ox: 0, oy: 0 }, viewTarget = null;
+  function resize(snap = true) {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
     if (!rig) return;
     const [cw, ch] = rig.canvas;
-    const s = Math.min(w / cw, h / ch) * 0.94 * dpr;
-    view = { s, ox: (canvas.width - cw * s) / 2, oy: (canvas.height - ch * s) / 2 };
+    // 手機抽屜打開時，圖縮到抽屜上方的空間（不被拉桿蓋住）
+    const sheet = panelOpenMobile() ? panel.getBoundingClientRect().height : 0;
+    const top = sheet ? 56 : 0, avail = h - sheet - top;
+    const s = Math.min(w / cw, avail / ch) * (sheet ? 0.98 : 0.94) * dpr;
+    viewTarget = { s, ox: (canvas.width - cw * s) / 2, oy: top * dpr + (avail * dpr - ch * s) / 2 };
+    if (snap) view = { ...viewTarget };
   }
-  window.addEventListener("resize", resize);
+  function panelOpenMobile() {
+    return panel.classList.contains("open") && window.matchMedia("(max-width: 700px)").matches;
+  }
+  window.addEventListener("resize", () => resize(true));
 
   // ---------- 動畫 ----------
   function blinkFactor() {
@@ -337,6 +348,10 @@
       mouse.x *= back; mouse.y *= back;
       if (Math.abs(mouse.x) + Math.abs(mouse.y) < 0.002) { mouse.x = mouse.y = 0; releasedAt = -1; }
     }
+    if (viewTarget) {                          // 抽屜開關時，畫面平滑縮放移動
+      const e = 1 - Math.exp(-dt * 10);
+      for (const key of ["s", "ox", "oy"]) view[key] += (viewTarget[key] - view[key]) * e;
+    }
     const k = 1 - Math.exp(-dt * 6);
     mouse.sx += ((auto ? mouse.x : 0) - mouse.sx) * k;
     mouse.sy += ((auto ? mouse.y : 0) - mouse.sy) * k;
@@ -351,9 +366,14 @@
     const hy = Math.max(-1, Math.min(1, params.headY + idle * 0.6 * Math.sin(autoT * 2 * Math.PI / 5.1 + 1)));
     // 燈光：朝目標值平滑變化；剛開燈時閃兩下
     const nowS = performance.now() / 1000, sinceSwitch = nowS - switchT;
-    let target = lightOn ? 1 : 0;
-    if (lightOn && switchT >= 0 && sinceSwitch < 0.45) target = (sinceSwitch < 0.08 || (sinceSwitch > 0.18 && sinceSwitch < 0.26)) ? 1 : 0.15;
-    lightLevel += (target - lightLevel) * (1 - Math.exp(-dt * (lightOn ? 25 : 6)));
+    // 關燈：約 1.5 秒慢慢暗下；開燈：先不穩地閃兩下（0.8 秒），再約 1 秒慢慢亮到全亮
+    let target = lightOn ? 1 : 0, rate = lightOn ? 2.2 : 2.0;
+    if (lightOn && switchT >= 0 && sinceSwitch < 0.8) {
+      const seq = [[0.14, 0.55], [0.36, 0.08], [0.5, 0.7], [0.8, 0.2]];
+      target = seq.find(([end]) => sinceSwitch < end)[1];
+      rate = 22;
+    }
+    lightLevel += (target - lightLevel) * (1 - Math.exp(-dt * rate));
     const [hpx, hpy] = rig.headPivot;
     const [bpx, bpy] = rig.bodyPivot;
     // 鏡頭繞場景慢慢轉（camOrbit）：和滑鼠視差相加，近的東西移得多、遠的移得少
