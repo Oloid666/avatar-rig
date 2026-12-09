@@ -82,7 +82,13 @@
       window.addEventListener("deviceorientation", onOrient);
       gyroOn = true; gyroBtn.textContent = "關閉陀螺儀（再按一次）";
       gyroMsg.textContent = "以按下時的角度為中心";
-      setTimeout(() => { if (gyroOn && !g0) gyroMsg.textContent = "沒有收到陀螺儀資料（可能被頁面框架擋住，可改用瀏覽器直接開）"; }, 1500);
+      setTimeout(() => {
+        if (!gyroOn || g0) return;
+        const home = window.RIG_HOME;
+        gyroMsg.innerHTML = home && !location.href.startsWith(home)
+          ? `這個頁面擋住了陀螺儀，請改開：<a href="${home}" target="_blank" rel="noopener">${home.replace(/^https:\/\//, "")}</a>`
+          : "沒有收到陀螺儀資料（裝置可能沒有陀螺儀）";
+      }, 1500);
     } catch (err) { gyroMsg.textContent = `無法使用：${err.message}`; }
   });
 
