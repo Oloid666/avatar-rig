@@ -132,6 +132,8 @@
     syncTools();
   }
   if (lightBtn) lightBtn.addEventListener("click", toggleLight);
+  const magicBtn = document.getElementById("magic");
+  if (magicBtn) magicBtn.addEventListener("click", startMagic);
   syncTools();
   // 拖曳轉視角：手指（或按住滑鼠）左右滑＝轉房間；放開後停一下再慢慢回正
   let drag = null, releasedAt = -1;
@@ -294,6 +296,101 @@
     scaleAround(cw / 2, ch * 0.3, z, z);
   }
 
+  // ---------- 魔法：魔法陣（程式畫，可旋轉、任意解析度）＋光帶粒子＋眼睛發光 ----------
+  // 時間軸（秒）：0–1.2 閉眼聚氣 → 1.2 睜眼發光、魔法陣畫出來 → 2–7 光帶繞身、頭髮飄 → 7–9 淡出
+  let magicT = -1, circleCv = null, ribbons = null;
+  const MAGIC_LEN = 9;
+  function magicLevel() {
+    if (magicT < 0) return 0;
+    const t = autoT - magicT;
+    if (t > MAGIC_LEN) { magicT = -1; return 0; }
+    const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    return sm((t - 0.9) / 1.2) * (1 - sm((t - 7) / 2));
+  }
+  function startMagic() { if (magicT < 0) { magicT = autoT; ribbons = null; } }
+  function magicCircle(R, color) {          // 預先畫成一張圖，每幀只旋轉貼上
+    if (circleCv) return circleCv;
+    const S = Math.ceil(R * 2.2), c = document.createElement("canvas"); c.width = c.height = S;
+    const g = c.getContext("2d"); g.translate(S / 2, S / 2);
+    g.strokeStyle = g.fillStyle = `rgb(${color})`; g.lineCap = "round";
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const ring = (r, w) => { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); };
+    ring(R, 4); ring(R * 0.93, 1.5); ring(R * 0.74, 3); ring(R * 0.68, 1.2); ring(R * 0.3, 2);
+    // 外圈自創符文：每格隨機幾筆短線與弧
+    const N = 40;
+    for (let i = 0; i < N; i++) {
+      g.save(); g.rotate(i / N * Math.PI * 2); g.translate(0, -R * 0.835); g.lineWidth = 2.2;
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        if (rnd() < 0.35) g.arc((rnd() - 0.5) * 10, (rnd() - 0.5) * 12, 3 + rnd() * 4, rnd() * 6, rnd() * 6 + 3);
+        else { g.moveTo((rnd() - 0.5) * 14, (rnd() - 0.5) * 16); g.lineTo((rnd() - 0.5) * 14, (rnd() - 0.5) * 16); }
+        g.stroke();
+      }
+      g.restore();
+    }
+    // 七角星＋內圈小圓
+    g.lineWidth = 2.5; g.beginPath();
+    for (let i = 0; i <= 7; i++) { const a = -Math.PI / 2 + i * 3 * Math.PI * 2 / 7; g[i ? "lineTo" : "moveTo"](Math.cos(a) * R * 0.68, Math.sin(a) * R * 0.68); }
+    g.stroke();
+    for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 7; g.beginPath(); g.arc(Math.cos(a) * R * 0.68, Math.sin(a) * R * 0.68, R * 0.05, 0, 7); g.stroke(); }
+    for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, l = i % 6 ? 6 : 14; g.lineWidth = 1.5; g.beginPath(); g.moveTo(Math.cos(a) * R * 0.74, Math.sin(a) * R * 0.74); g.lineTo(Math.cos(a) * (R * 0.74 - l), Math.sin(a) * (R * 0.74 - l)); g.stroke(); }
+    // 發光：模糊一份疊在底下
+    const out = document.createElement("canvas"); out.width = out.height = S;
+    const o = out.getContext("2d"); o.filter = "blur(6px)"; o.drawImage(c, 0, 0); o.filter = "none"; o.drawImage(c, 0, 0);
+    return (circleCv = out);
+  }
+  let pinkCv = null;
+  function pinkDot(color) {
+    if (pinkCv) return pinkCv;
+    pinkCv = document.createElement("canvas"); pinkCv.width = pinkCv.height = 32;
+    const c = pinkCv.getContext("2d"), g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, "rgba(255,235,250,1)"); g.addColorStop(0.3, `rgba(${color},0.9)`); g.addColorStop(1, `rgba(${color},0)`);
+    c.fillStyle = g; c.fillRect(0, 0, 32, 32); return pinkCv;
+  }
+  function drawMagicBack(vx, vy, ct, m) {    // 人物後面：魔法陣＋房間染色
+    const M = rig.magic; if (!M || m <= 0) return;
+    const t = autoT - magicT, [cx, cy] = M.center, R = M.radius;
+    applyCamera(ct);
+    ctx.translate(vx * tune.parallax * -0.3, vy * tune.parallax * -0.3 * 0.6);
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.6);
+    g.addColorStop(0, `rgba(${M.color},${0.4 * m})`); g.addColorStop(1, `rgba(${M.color},0)`);
+    ctx.fillStyle = g; ctx.fillRect(cx - R * 1.6, cy - R * 1.6, R * 3.2, R * 3.2);
+    const cv = magicCircle(R, M.color), grow = 0.85 + 0.15 * Math.min(1, m * 1.3);
+    ctx.globalAlpha = Math.min(1, m * (1.1 + 0.2 * Math.sin(t * 5)));
+    ctx.translate(cx, cy); ctx.scale(1, M.tilt || 1); ctx.rotate(t * 0.25);
+    ctx.drawImage(cv, -cv.width / 2 * grow, -cv.height / 2 * grow, cv.width * grow, cv.height * grow);
+    ctx.restore();
+  }
+  function drawMagicFront(vx, vy, ct, m, dt) {  // 人物前面：眼睛發光、光帶與粒子
+    const M = rig.magic; if (!M || m <= 0) return;
+    const t = autoT - magicT;
+    applyCamera(ct);
+    ctx.translate(vx * tune.parallax * 0.3, vy * tune.parallax * 0.3 * 0.6);
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    for (const [ex, ey] of M.eyes || []) {
+      const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 22);
+      g.addColorStop(0, `rgba(255,170,220,${0.75 * m})`); g.addColorStop(0.35, `rgba(${M.color},${0.4 * m})`); g.addColorStop(1, `rgba(${M.color},0)`);
+      ctx.fillStyle = g; ctx.fillRect(ex - 22, ey - 22, 44, 44);
+    }
+    // 光帶：粒子沿著繞身體的橢圓軌道跑，留下拖尾
+    if (!ribbons) ribbons = Array.from({ length: 3 }, (_, i) => ({ ph: i * 2.1, sp: 1.1 + i * 0.25, yo: (i - 1) * 90, trail: [] }));
+    const [bx, by] = M.orbit.center, [rx, ry] = M.orbit.radius, d = pinkDot(M.color);
+    for (const rb of ribbons) {
+      const a = rb.ph + t * rb.sp;
+      const x = bx + Math.cos(a) * rx, y = by + rb.yo + Math.sin(a) * ry + Math.sin(a * 2.3) * 25;
+      rb.trail.push([x, y, Math.sin(a)]); if (rb.trail.length > 80) rb.trail.shift();
+      rb.trail.forEach(([px, py, z], i) => {
+        if (z < -0.15) return;                // 繞到身體後面的那半圈不畫（被身體擋住）
+        const k = i / rb.trail.length, r = 3 + k * 11;
+        ctx.globalAlpha = m * k * 0.85;
+        ctx.drawImage(d, px - r, py - r, r * 2, r * 2);
+        if (i % 3 === 0) { const s = 1 + Math.random() * 2.5; ctx.drawImage(d, px + (Math.random() - 0.5) * 30 - s, py + (Math.random() - 0.5) * 30 - s, s * 2, s * 2); }
+      });
+    }
+    ctx.globalAlpha = 1; ctx.restore();
+  }
+
   // ---------- 房間動態：燈光閃爍、灰塵飄浮（rig.ambient，畫在背景之上、人物之下）----------
   let dust = null, dot = null;
   function dotSprite(color) {           // 預先畫好一顆柔邊光點，每幀只貼圖
@@ -378,7 +475,8 @@
 
     const breathWave = Math.sin(autoT * 2 * Math.PI / tune.breathPeriod) * params.breath;
     const hairWave = autoT * 2 * Math.PI / tune.hairPeriod;
-    const eye = params.eyeOpen * blinkFactor();
+    const magic = magicLevel(), magicAge = magicT >= 0 ? autoT - magicT : -1;
+    const eye = (magicAge >= 0 && magicAge < 1.1) ? 0 : params.eyeOpen * blinkFactor();   // 施法前先閉眼聚氣
     const mouth = params.mouthOpen;
     // 閒置時頭會自己輕微動（週期 7.3／5.1 秒，和呼吸 3.6、髮擺 2.8、鏡頭 10 秒錯開）
     const idle = auto ? (tune.idleHead || 0) : 0;
@@ -454,6 +552,7 @@
           ctx.drawImage(im, 0, sy, im.width, sh + 1, ox, oy + sy, im.width, sh + 1);
         }
         drawAmbient(p, vx, vy, ct, dt);
+        drawMagicBack(vx, vy, ct, magic);
         continue;
       }
       // 1) 視差（越前面移越多，背景反向）
@@ -484,7 +583,8 @@
       // 4) 部件自己的變形
       if (p.sway) {
         const [sx, sy] = p.sway.pivot;
-        const deg = (Math.sin(hairWave + (p.sway.phase || 0)) * p.sway.deg + phys.a * (p.sway.phys ?? 1)) * params.hair;
+        const float = magic * (p.sway.phys ?? 1) * (rig.magic?.hairFloat || 0) * (0.6 + 0.4 * Math.sin(autoT * 2.6 + (p.sway.phase || 0)));
+        const deg = (Math.sin(hairWave + (p.sway.phase || 0)) * p.sway.deg + phys.a * (p.sway.phys ?? 1)) * params.hair + float;
         rotateAround(sx, sy, deg * Math.PI / 180);
       }
       if (p.role === "eye_open" && p.pivot && p.squash !== false) {
@@ -499,9 +599,10 @@
       if (chest && p.group === "body") drawBody(im, chest, breathWave);
       else ctx.drawImage(im, ox, oy);
     }
+    drawMagicFront(vx, vy, ct, magic, dt);
     if (lightLevel < 0.999) {
       // 夜色：乘法混色，把整張畫面壓暗並偏藍（月光）
-      const n = 1 - lightLevel, dk = rig.ambient?.dark || [70, 82, 130];
+      const n = (1 - lightLevel) * (1 - 0.45 * magic), dk = rig.ambient?.dark || [70, 82, 130];
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "multiply";
       ctx.fillStyle = `rgb(${dk.map(c => Math.round(255 + (c - 255) * n)).join(",")})`;
