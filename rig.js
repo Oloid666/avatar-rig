@@ -137,7 +137,7 @@
 
   // ---------- 反應動畫與待機小劇場 ----------
   // act：疊加在頭部與眼睛上的「演技」偏移，每幀由 updateAct() 算出
-  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0 };
+  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0, happy: 0, yawn: 0 };
   let lastInteract = performance.now() / 1000, nextShow = 0, taps = [], reaction = null, idleShow = null, kick = 0;
   function touched() { lastInteract = performance.now() / 1000; if (idleShow && idleShow.kind === "doze") wake(); else idleShow = null; }
   function react(kind) { reaction = { kind, t0: performance.now() / 1000, side: Math.random() < 0.5 ? -1 : 1 }; }
@@ -145,13 +145,13 @@
   const sstep = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
   const bump = (t, a, b, c, d) => sstep((t - a) / (b - a)) * (1 - sstep((t - c) / (d - c)));   // a→b 漸入，c→d 漸出
   function updateAct(now, dt) {
-    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0 };
+    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0, happy: 0, yawn: 0 };
     // 反應
     if (reaction) {
       const t = now - reaction.t0, sd = reaction.side;
       if (reaction.kind === "pat") {          // 摸頭：閉眼瞇一下、頭往手的方向歪、微微臉紅
         const k = bump(t, 0, 0.25, 1.4, 2.0);
-        o.eye = 1 - 0.92 * bump(t, 0.05, 0.2, 1.1, 1.4); o.tilt = 0.9 * k * sd; o.hy = 0.25 * k; o.blush = 0.55 * k; o.smile = k;
+        o.happy = bump(t, 0.05, 0.25, 1.5, 1.9); o.tilt = 0.9 * k * sd; o.hy = 0.25 * k; o.blush = 0.45 * k;
         if (t > 2) reaction = null;
       } else if (reaction.kind === "shy") {   // 連點：害羞，頭轉開低下、臉紅、偷看一眼
         const k = bump(t, 0, 0.35, 3.2, 4.2);
@@ -169,7 +169,7 @@
     if (!idleShow && !reaction && magicT < 0 && autoBox.checked) {
       if (idleFor > (R.dozeAfter || 50)) idleShow = { kind: "doze", t0: now };
       else if (idleFor > (R.idleAfter || 25) && now > nextShow) {
-        idleShow = { kind: Math.random() < 0.5 ? "look" : "hum", t0: now };
+        idleShow = { kind: ["look", "hum", "yawn"][Math.floor(Math.random() * 3)], t0: now };
         nextShow = now + 12;                                  // 演完後隔一陣子再演下一段
       }
     }
@@ -178,13 +178,19 @@
       if (idleShow.kind === "look") {          // 東張西望：看左 → 看右 → 回來
         o.hx = -0.8 * bump(t, 0, 0.8, 2.0, 2.6) + 0.8 * bump(t, 2.4, 3.2, 4.4, 5.2); o.hy = -0.15 * bump(t, 0, 1, 4.4, 5.2);
         if (t > 5.4) idleShow = null;
+      } else if (idleShow.kind === "yawn") {   // 打呵欠：頭微微後仰、嘴張大、眼角含淚，之後眨一下
+        const k = bump(t, 0.2, 0.9, 2.6, 3.4);
+        o.yawn = k; o.hy = -0.35 * k; o.tilt = 0.4 * k; o.breath = 1 + 0.8 * k;
+        if (t > 3.6 && t < 3.8) tapBlink = performance.now() / 1000;
+        if (t > 4) idleShow = null;
       } else if (idleShow.kind === "hum") {    // 哼歌：頭跟著節拍左右歪
         const k = bump(t, 0, 0.8, 5.2, 6);
         o.tilt = 1.1 * k * Math.sin(t * Math.PI * 1.6); o.hx = 0.2 * k * Math.sin(t * Math.PI * 0.8); o.smile = 0.8 * k;
         if (t > 6) idleShow = null;
       } else {                                 // 打瞌睡：眼皮慢慢垂、頭往下點，偶爾驚醒一下又睡回去
-        const k = sstep(t / 4), nod = (t % 9) > 7.8 ? -1 : 0;
-        o.eye = nod ? 1 : 1 - k; o.hy = 0.7 * k + nod * 0.6 * k; o.tilt = 0.8 * k; o.breath = 1 + 0.6 * k;
+        o.yawn = bump(t, 0, 0.7, 2.3, 3.0); o.hy = -0.3 * o.yawn;   // 睡前先打個呵欠
+        const ts = Math.max(0, t - 3), k = sstep(ts / 4), nod = ts > 0 && (ts % 9) > 7.8 ? -1 : 0;
+        o.eye = nod ? 1 : 1 - k; o.hy += 0.7 * k + nod * 0.6 * k; o.tilt = 0.8 * k; o.breath = 1 + 0.6 * k;
         if (nod && !idleShow.nodded) { kick += 3; idleShow.nodded = true; }
         if (!nod) idleShow.nodded = false;
       }
@@ -192,6 +198,9 @@
     const e = 1 - Math.exp(-dt * 6);
     for (const key in o) act[key] += (o[key] - act[key]) * (key === "eye" ? 1 - Math.exp(-dt * 18) : e);
   }
+
+  // 測試用：在主控台 rigDebug.idle("yawn") 直接播某段小劇場
+  window.rigDebug = { idle: k => { idleShow = { kind: k, t0: performance.now() / 1000 }; }, react };
 
   // 搖手機：頭髮大甩一下、嚇一跳（Android 直接可用；iOS 跟陀螺儀一起要權限）
   let lastShake = 0;
@@ -667,6 +676,12 @@
       if (p.role === "eye_closed" && eye >= EYE_CLOSED_BELOW) continue;
       if (p.role === "mouth_open"   && mouth <= MOUTH_OPEN_ABOVE) continue;
       if (p.role === "mask") continue;
+      let exprA = 1;
+      if (p.role === "expr") {
+        exprA = p.expr === "half" ? (eye >= EYE_CLOSED_BELOW && eye < 0.62 && act.happy < 0.3 && act.yawn < 0.3 ? 1 : 0)
+              : p.expr === "happy" ? act.happy : p.expr === "yawn" ? act.yawn : 0;
+        if (exprA < 0.02) continue;
+      }
       if ((p.role === "eye_white" || p.role === "iris") && eye < EYE_CLOSED_BELOW) continue;
       if (p.role === "mouth_smile" && (act.smile < 0.02 || mouth > MOUTH_OPEN_ABOVE)) continue;
       if (p.role === "mouth_closed" && mouth >  MOUTH_OPEN_ABOVE) continue;
@@ -734,6 +749,7 @@
       const [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
       if (chest && p.group === "body") drawBody(im, chest, breathWave);
       else if (p.role === "iris") drawIris(p, im, ox, oy);
+      else if (p.role === "expr") { ctx.globalAlpha = Math.min(1, exprA); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else if (p.role === "mouth_smile") { ctx.globalAlpha = Math.min(1, act.smile); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else ctx.drawImage(im, ox, oy);
       if (p.role && p.role.startsWith("mouth") && act.blush > 0.01 && rig.react?.cheeks) {
