@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar Rig</title>
+<meta name="claude:search" content="會動的分層立繪：角色會眨眼、呼吸、頭髮擺動，滑鼠或手指移動有視差；右側拉桿可調頭部角度、睜眼、張嘴、呼吸與頭髮擺動強度。類似簡化版 Live2D 的網頁播放器。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view"></canvas>
+  <div id="msg"></div>
+</main>
+<aside id="panel">
+  <header>
+    <h1>Avatar Rig</h1>
+    <div id="charName" class="sub"></div>
+  </header>
+
+  <label class="toggle">
+    <input type="checkbox" id="auto" checked>
+    <span>自動動畫（眨眼／呼吸／髮擺／視差）</span>
+  </label>
+
+  <section id="sliders"></section>
+  <div class="sub">點角色眨眼，點檯燈開關燈</div>
+
+  <button id="light">關燈</button>
+  <button id="gyro">開啟陀螺儀</button>
+  <div id="gyroMsg" class="sub"></div>
+  <button id="reset">重設</button>
+  <footer><span id="fps">-- fps</span> · <span id="ver">本機</span></footer>
+</aside>
+<script>window.RIG_ASSETS="assets/";window.RIG_DEFAULT="girl01";window.RIG_VERSION="12/10 00:08";</script>
+<script src="rig.js"></script>
+</body>
+</html>
