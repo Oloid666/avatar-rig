@@ -61,6 +61,16 @@
   // 手機陀螺儀：傾斜手機＝轉動視角（iOS 需按按鈕授權）
   const gyroBtn = document.getElementById("gyro"), gyroMsg = document.getElementById("gyroMsg");
   let gyroOn = false, g0 = null;
+  const toastEl = document.getElementById("toast");
+  let toastTimer = 0;
+  function setGyroMsg(html, ms = 3000) {
+    gyroMsg.innerHTML = html;
+    if (!toastEl) return;
+    toastEl.innerHTML = html; toastEl.classList.toggle("show", !!html);
+    clearTimeout(toastTimer);
+    if (html) toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
+    syncTools();
+  }
   function onOrient(e) {
     if (e.gamma == null) return;
     if (!g0) g0 = { b: e.beta, g: e.gamma };
@@ -70,7 +80,7 @@
   if (gyroBtn) gyroBtn.addEventListener("click", async () => {
     if (gyroOn) {
       window.removeEventListener("deviceorientation", onOrient);
-      gyroOn = false; mouse.x = mouse.y = 0; gyroBtn.textContent = "開啟陀螺儀"; gyroMsg.textContent = ""; return;
+      gyroOn = false; mouse.x = mouse.y = 0; gyroBtn.textContent = "開啟陀螺儀"; syncTools(); setGyroMsg(""); return;
     }
     try {
       if (typeof DeviceOrientationEvent === "undefined") throw new Error("這個裝置沒有陀螺儀");
@@ -80,17 +90,34 @@
       }
       g0 = null;
       window.addEventListener("deviceorientation", onOrient);
-      gyroOn = true; gyroBtn.textContent = "關閉陀螺儀（再按一次）";
-      gyroMsg.textContent = "以按下時的角度為中心";
+      gyroOn = true; gyroBtn.textContent = "關閉陀螺儀（再按一次）"; syncTools();
+      setGyroMsg("陀螺儀已開啟：以按下時的角度為中心");
       setTimeout(() => {
         if (!gyroOn || g0) return;
         const home = window.RIG_HOME;
-        gyroMsg.innerHTML = home && !location.href.startsWith(home)
+        setGyroMsg(home && !location.href.startsWith(home)
           ? `這個頁面擋住了陀螺儀，請改開：<a href="${home}" target="_blank" rel="noopener">${home.replace(/^https:\/\//, "")}</a>`
-          : "沒有收到陀螺儀資料（裝置可能沒有陀螺儀）";
+          : "沒有收到陀螺儀資料（裝置可能沒有陀螺儀）", 8000);
       }, 1500);
-    } catch (err) { gyroMsg.textContent = `無法使用：${err.message}`; }
+    } catch (err) { setGyroMsg(`無法使用陀螺儀：${err.message}`); }
   });
+
+  // 手機工具列：代按面板裡的按鈕；「調整」開關底部抽屜
+  const panel = document.getElementById("panel");
+  function syncTools() {
+    for (const b of document.querySelectorAll("#tools [data-proxy]")) {
+      const id = b.dataset.proxy;
+      if (id === "light") { b.textContent = lightOn ? "關燈" : "開燈"; }
+      if (id === "gyro") { b.textContent = gyroOn ? "陀螺儀 開" : "陀螺儀"; b.classList.toggle("on", gyroOn); }
+    }
+  }
+  for (const b of document.querySelectorAll("#tools [data-proxy]"))
+    b.addEventListener("click", () => { document.getElementById(b.dataset.proxy).click(); syncTools(); });
+  const tPanel = document.getElementById("tPanel");
+  if (tPanel) tPanel.addEventListener("click", () => { panel.classList.toggle("open"); tPanel.classList.toggle("on", panel.classList.contains("open")); });
+  const closeBtn = document.getElementById("closePanel");
+  function closePanel() { panel.classList.remove("open"); if (tPanel) tPanel.classList.remove("on"); }
+  if (closeBtn) closeBtn.addEventListener("click", closePanel);
 
   // 點一下：點到燈＝開關燈，點別的地方＝眨眼
   let lightOn = true, lightLevel = 1, switchT = -1, tapBlink = -1, down = null;
@@ -98,10 +125,21 @@
   function toggleLight() {
     lightOn = !lightOn; switchT = performance.now() / 1000;
     if (lightBtn) lightBtn.textContent = lightOn ? "關燈" : "開燈";
+    syncTools();
   }
   if (lightBtn) lightBtn.addEventListener("click", toggleLight);
-  canvas.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  syncTools();
+  // 拖曳轉視角：手指（或按住滑鼠）左右滑＝轉房間；放開後停一下再慢慢回正
+  let drag = null, releasedAt = -1;
+  canvas.addEventListener("pointerdown", e => {
+    down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    if (!gyroOn) drag = { x: e.clientX, y: e.clientY, mx: mouse.x, my: mouse.y };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointercancel", () => { drag = null; });
   canvas.addEventListener("pointerup", e => {
+    if (drag) { drag = null; releasedAt = performance.now() / 1000; }
+    if (panel.classList.contains("open") && window.matchMedia("(max-width: 700px)").matches) { closePanel(); down = null; return; }
     if (!down || !rig) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dur = performance.now() - down.t;
     down = null;
@@ -114,6 +152,13 @@
 
   window.addEventListener("pointermove", e => {
     if (gyroOn) return;
+    if (drag) {
+      const r = canvas.getBoundingClientRect();
+      mouse.x = Math.max(-1, Math.min(1, drag.mx + (e.clientX - drag.x) / (r.width * 0.45)));
+      mouse.y = Math.max(-1, Math.min(1, drag.my + (e.clientY - drag.y) / (r.height * 0.6)));
+      return;
+    }
+    if (e.pointerType !== "mouse") return;    // 觸控只在拖曳時轉視角
     const r = canvas.getBoundingClientRect();
     mouse.x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
     mouse.y = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
@@ -287,6 +332,11 @@
     const auto = autoBox.checked;
     if (auto) autoT += dt;
     // 視差：滑鼠平滑追蹤；自動關閉時回正
+    if (!drag && !gyroOn && releasedAt >= 0 && performance.now() / 1000 - releasedAt > 2.5) {
+      const back = Math.exp(-dt * 0.9);       // 放開 2.5 秒後慢慢回正
+      mouse.x *= back; mouse.y *= back;
+      if (Math.abs(mouse.x) + Math.abs(mouse.y) < 0.002) { mouse.x = mouse.y = 0; releasedAt = -1; }
+    }
     const k = 1 - Math.exp(-dt * 6);
     mouse.sx += ((auto ? mouse.x : 0) - mouse.sx) * k;
     mouse.sy += ((auto ? mouse.y : 0) - mouse.sy) * k;

@@ -11,9 +11,17 @@
 <main id="stage">
   <canvas id="view"></canvas>
   <div id="msg"></div>
+  <!-- 手機用：浮動工具列＋提示 -->
+  <nav id="tools">
+    <button data-proxy="light">燈</button>
+    <button data-proxy="gyro">陀螺儀</button>
+    <button id="tPanel">調整</button>
+  </nav>
+  <div id="toast"></div>
 </main>
 <aside id="panel">
   <header>
+    <button id="closePanel" aria-label="收起">收起</button>
     <h1>Avatar Rig</h1>
     <div id="charName" class="sub"></div>
   </header>
@@ -24,7 +32,7 @@
   </label>
 
   <section id="sliders"></section>
-  <div class="sub">點角色眨眼，點檯燈開關燈</div>
+  <div class="sub">點角色眨眼、點檯燈開關燈、左右滑動轉視角</div>
 
   <button id="light">關燈</button>
   <button id="gyro">開啟陀螺儀</button>
@@ -32,7 +40,7 @@
   <button id="reset">重設</button>
   <footer><span id="fps">-- fps</span> · <span id="ver">本機</span></footer>
 </aside>
-<script>window.RIG_ASSETS="assets/";window.RIG_DEFAULT="girl01";window.RIG_VERSION="12/10 00:10";window.RIG_HOME="https://oloid666.github.io/avatar-rig/";</script>
+<script>window.RIG_ASSETS="assets/";window.RIG_DEFAULT="girl01";window.RIG_VERSION="12/10 00:12";window.RIG_HOME="https://oloid666.github.io/avatar-rig/";</script>
 <script src="rig.js"></script>
 </body>
 </html>
