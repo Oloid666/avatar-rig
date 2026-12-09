@@ -28,7 +28,18 @@
   const msg = document.getElementById("msg");
   const autoBox = document.getElementById("auto");
 
-  let rig = null, tune = null, images = {};
+  let rig = null, tune = null, tuneBase = null, images = {};
+  // 預設＝安全幅度（質感優先）；進階「大動作」＝幅度乘 bigK，圖層接縫會比較容易看出來
+  let bigMode = localStorage.getItem("rigBig") === "1";
+  function applyMode() {
+    if (!tuneBase) return;
+    const K = bigMode ? (tuneBase.bigK || 1.8) : 1, t = JSON.parse(JSON.stringify(tuneBase));
+    for (const k of ["headShift", "headDepthShift", "parallax", "camOrbit", "camShake", "tiltDeg", "idleHead"]) if (t[k] != null) t[k] *= K;
+    if (t.chest) { t.chest.lift *= K; t.chest.swell *= K; }
+    if (t.hairPhysics) { t.hairPhysics.push *= K; t.hairPhysics.tiltPush *= K; t.hairPhysics.max = Math.min(5, t.hairPhysics.max * K); }
+    t.swayK = K; t.gazeK = bigMode ? 1.5 : 1;
+    tune = t;
+  }
   let autoT = 0;                       // 自動動畫的時鐘（關掉時凍結）
   let nextBlink = 0, blinkStart = -1;
   const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
@@ -126,7 +137,7 @@
 
   // ---------- 反應動畫與待機小劇場 ----------
   // act：疊加在頭部與眼睛上的「演技」偏移，每幀由 updateAct() 算出
-  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1 };
+  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0 };
   let lastInteract = performance.now() / 1000, nextShow = 0, taps = [], reaction = null, idleShow = null, kick = 0;
   function touched() { lastInteract = performance.now() / 1000; if (idleShow && idleShow.kind === "doze") wake(); else idleShow = null; }
   function react(kind) { reaction = { kind, t0: performance.now() / 1000, side: Math.random() < 0.5 ? -1 : 1 }; }
@@ -134,17 +145,17 @@
   const sstep = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
   const bump = (t, a, b, c, d) => sstep((t - a) / (b - a)) * (1 - sstep((t - c) / (d - c)));   // a→b 漸入，c→d 漸出
   function updateAct(now, dt) {
-    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1 };
+    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0 };
     // 反應
     if (reaction) {
       const t = now - reaction.t0, sd = reaction.side;
       if (reaction.kind === "pat") {          // 摸頭：閉眼瞇一下、頭往手的方向歪、微微臉紅
         const k = bump(t, 0, 0.25, 1.4, 2.0);
-        o.eye = 1 - 0.92 * bump(t, 0.05, 0.2, 1.1, 1.4); o.tilt = 0.9 * k * sd; o.hy = 0.25 * k; o.blush = 0.55 * k;
+        o.eye = 1 - 0.92 * bump(t, 0.05, 0.2, 1.1, 1.4); o.tilt = 0.9 * k * sd; o.hy = 0.25 * k; o.blush = 0.55 * k; o.smile = k;
         if (t > 2) reaction = null;
       } else if (reaction.kind === "shy") {   // 連點：害羞，頭轉開低下、臉紅、偷看一眼
         const k = bump(t, 0, 0.35, 3.2, 4.2);
-        o.hx = -0.85 * k * sd + 0.5 * bump(t, 1.8, 2.1, 2.5, 2.8) * sd; o.hy = 0.5 * k; o.tilt = -0.8 * k * sd; o.blush = k;
+        o.hx = -0.85 * k * sd + 0.5 * bump(t, 1.8, 2.1, 2.5, 2.8) * sd; o.hy = 0.5 * k; o.tilt = -0.8 * k * sd; o.blush = k; o.smile = 0.7 * bump(t, 1.8, 2.1, 2.6, 3.0);
         o.eye = 1 - 0.5 * k;
         if (t > 4.2) reaction = null;
       } else if (reaction.kind === "startle") {  // 嚇醒／被搖：頭猛抬、眼睛睜大
@@ -169,7 +180,7 @@
         if (t > 5.4) idleShow = null;
       } else if (idleShow.kind === "hum") {    // 哼歌：頭跟著節拍左右歪
         const k = bump(t, 0, 0.8, 5.2, 6);
-        o.tilt = 1.1 * k * Math.sin(t * Math.PI * 1.6); o.hx = 0.2 * k * Math.sin(t * Math.PI * 0.8);
+        o.tilt = 1.1 * k * Math.sin(t * Math.PI * 1.6); o.hx = 0.2 * k * Math.sin(t * Math.PI * 0.8); o.smile = 0.8 * k;
         if (t > 6) idleShow = null;
       } else {                                 // 打瞌睡：眼皮慢慢垂、頭往下點，偶爾驚醒一下又睡回去
         const k = sstep(t / 4), nod = (t % 9) > 7.8 ? -1 : 0;
@@ -199,6 +210,14 @@
     syncTools();
   }
   if (lightBtn) lightBtn.addEventListener("click", toggleLight);
+  const bigBox = document.getElementById("big"), bigWarn = document.getElementById("bigWarn");
+  if (bigBox) {
+    bigBox.checked = bigMode; bigWarn.hidden = !bigMode;
+    bigBox.addEventListener("change", () => {
+      bigMode = bigBox.checked; localStorage.setItem("rigBig", bigMode ? "1" : "0");
+      bigWarn.hidden = !bigMode; applyMode(); touched();
+    });
+  }
   const magicBtn = document.getElementById("magic");
   if (magicBtn) magicBtn.addEventListener("click", startMagic);
   syncTools();
@@ -282,7 +301,8 @@
       catch (e2) { msg.textContent = `讀不到 ${baseOf(charName)}rig.json（${e2.message}）`; return; }
     }
     base = baseOf(charName);
-    tune = { ...TUNING_DEFAULT, ...(rig.tuning || {}) };
+    tuneBase = JSON.parse(JSON.stringify({ ...TUNING_DEFAULT, ...(rig.tuning || {}) }));
+    applyMode();
     document.getElementById("charName").textContent = `角色：${rig.name || charName}`;
     const loaded = await Promise.all(rig.parts.map(p => loadImage(base + p.file)));
     rig.parts.forEach((p, i) => { images[p.id] = loaded[i]; });
@@ -336,6 +356,20 @@
   }
   function rotateAround(px, py, rad) {
     ctx.translate(px, py); ctx.rotate(rad); ctx.translate(-px, -py);
+  }
+
+  // 瞳孔：在小畫布上移動後，只留眼眶（mask）裡面的部分
+  let irisCv = null;
+  function drawIris(p, im, ox, oy) {
+    const mk = images[p.mask];
+    if (!mk) { ctx.drawImage(im, ox, oy); return; }
+    if (!irisCv) { irisCv = document.createElement("canvas"); irisCv.width = im.width; irisCv.height = im.height; }
+    const g = irisCv.getContext("2d"), [gx, gy] = p.gaze || [3, 1.5], k = tune.gazeK || 1;
+    g.globalCompositeOperation = "copy";
+    g.drawImage(im, eyeLook.x * gx * k, eyeLook.y * gy * k);
+    g.globalCompositeOperation = "destination-in";
+    g.drawImage(mk, 0, 0);
+    ctx.drawImage(irisCv, ox, oy);
   }
 
   // 胸口呼吸：身體切橫條，腰以下不動，往上逐漸抬起，胸口那段稍微變寬
@@ -522,7 +556,7 @@
   let last = performance.now(), fpsAcc = 0, fpsN = 0, drawMs = 0;
   const phys = { px: 0, v: 0, tilt: 0, tv: 0, a: 0, av: 0 };
   const sm = { headX: 0, headY: 0, headZ: 0 };
-  const gaze = { x: 0, y: 0 };
+  const gaze = { x: 0, y: 0 }, eyeLook = { x: 0, y: 0 }, sacc = { x: 0, y: 0, next: 0 };
   let breathPh = 0, perfLevel = 0, perfAcc = 0, perfN = 0, perfSlow = 0;
   const fpsEl = document.getElementById("fps");
 
@@ -571,6 +605,12 @@
     // 拉桿值平滑跟隨（頭不會瞬移，頭髮物理也比較自然）
     const ks = 1 - Math.exp(-dt * 7);
     for (const key of ["headX", "headY", "headZ"]) sm[key] += (params[key] - sm[key]) * ks;
+    const nowE = performance.now() / 1000;
+    if (nowE > sacc.next) { sacc.x = (Math.random() - 0.5) * 0.5; sacc.y = (Math.random() - 0.5) * 0.4; sacc.next = nowE + 1.2 + Math.random() * 2.8; }
+    const ex = Math.max(-1, Math.min(1, mouse.sx * 1.1 + sacc.x - act.hx * 1.4));
+    const ey = Math.max(-1, Math.min(1, mouse.sy * 0.8 + sacc.y + act.hy * 0.8));
+    const ek = 1 - Math.exp(-dt * 22);                 // 眼睛動得快（跳視），頭動得慢
+    eyeLook.x += (ex - eyeLook.x) * ek; eyeLook.y += (ey - eyeLook.y) * ek;
     const look = (tune.lookAtYou ?? 0.3) * (1 - Math.min(1, Math.abs(act.hx) * 2));   // 害羞／東張西望時不看你
     gaze.x += ((mouse.sx * look) - gaze.x) * (1 - Math.exp(-dt * 3));
     gaze.y += ((mouse.sy * look * 0.6) - gaze.y) * (1 - Math.exp(-dt * 3));
@@ -626,6 +666,9 @@
       if (p.role === "eye_open"   && eye <  EYE_CLOSED_BELOW) continue;
       if (p.role === "eye_closed" && eye >= EYE_CLOSED_BELOW) continue;
       if (p.role === "mouth_open"   && mouth <= MOUTH_OPEN_ABOVE) continue;
+      if (p.role === "mask") continue;
+      if ((p.role === "eye_white" || p.role === "iris") && eye < EYE_CLOSED_BELOW) continue;
+      if (p.role === "mouth_smile" && (act.smile < 0.02 || mouth > MOUTH_OPEN_ABOVE)) continue;
       if (p.role === "mouth_closed" && mouth >  MOUTH_OPEN_ABOVE) continue;
 
       const depth = p.depth || 0;
@@ -677,7 +720,7 @@
       if (p.sway) {
         const [sx, sy] = p.sway.pivot;
         const float = magic * (p.sway.phys ?? 1) * (rig.magic?.hairFloat || 0) * (0.6 + 0.4 * Math.sin(autoT * 2.6 + (p.sway.phase || 0)));
-        const deg = (Math.sin(hairWave + (p.sway.phase || 0)) * p.sway.deg + phys.a * (p.sway.phys ?? 1)) * params.hair + float;
+        const deg = (Math.sin(hairWave + (p.sway.phase || 0)) * p.sway.deg * (tune.swayK || 1) + phys.a * (p.sway.phys ?? 1)) * params.hair + float;
         rotateAround(sx, sy, deg * Math.PI / 180);
       }
       if (p.role === "eye_open" && p.pivot && p.squash !== false) {
@@ -690,12 +733,14 @@
       }
       const [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
       if (chest && p.group === "body") drawBody(im, chest, breathWave);
+      else if (p.role === "iris") drawIris(p, im, ox, oy);
+      else if (p.role === "mouth_smile") { ctx.globalAlpha = Math.min(1, act.smile); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else ctx.drawImage(im, ox, oy);
       if (p.role && p.role.startsWith("mouth") && act.blush > 0.01 && rig.react?.cheeks) {
         const r = rig.react.blushR || 26;
         for (const [cx, cy] of rig.react.cheeks) {
           const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-          g.addColorStop(0, `rgba(255,90,130,${0.42 * act.blush})`); g.addColorStop(1, "rgba(255,90,130,0)");
+          g.addColorStop(0, `rgba(255,95,135,${0.3 * act.blush})`); g.addColorStop(1, "rgba(255,90,130,0)");
           ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
         }
       }

@@ -32,6 +32,8 @@ footer { margin-top: auto; color: var(--dim); font-size: 12px; }
 #gyroMsg a, #toast a { color: var(--accent); word-break: break-all; }
 #view { touch-action: none; }          /* 在畫面上拖曳＝轉視角，不捲動頁面 */
 #tools, #closePanel, #toast { display: none; }
+.adv { border-top: 1px solid var(--line); padding-top: 10px; }
+.warn { font-size: 12px; color: #f0b36a; line-height: 1.5; }
 
 /* 窄螢幕（手機）：圖固定滿版，工具列浮在上面，拉桿收在底部抽屜 */
 @media (max-width: 700px) {
