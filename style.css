@@ -107,3 +107,6 @@ body.jirai #tools button.on, #tools button[data-proxy="jirai"].on { color: #ff9f
   #love { top: calc(env(safe-area-inset-top) + 64px); }
   #chat { top: calc(env(safe-area-inset-top) + 108px); }
 }
+
+#howtoLink { display:block; margin-top:10px; font-size:13px; color:var(--dim); text-decoration:none; border:1px solid rgba(255,255,255,.15); border-radius:10px; padding:9px 12px; }
+#howtoLink:hover { color:#fff; border-color:#ff8fc4; }

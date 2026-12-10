@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>製作過程｜Nano Banana 3 拆圖試作</title>
+<meta name="description" content="一張立繪用 Nano Banana 3 生出部件，再對齊、去背、修邊、補背景，變成網頁上會呼吸、眨眼、看著你的角色。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="製作過程｜Nano Banana 3 拆圖試作">
+<meta property="og:description" content="一張立繪用 Nano Banana 3 生出部件，再對齊、去背、修邊、補背景，變成網頁上會呼吸、眨眼、看著你的角色。">
+<meta property="og:url" content="https://oloid666.github.io/avatar-rig/howto/">
+<meta property="og:image" content="https://oloid666.github.io/avatar-rig/howto/og.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 34C6 25 5 13 12 10c4-2 7 0 8 3 1-3 4-5 8-3 7 3 6 15-8 24z' fill='%23ff7fb8'/%3E%3C/svg%3E">
+<meta name="claude:search" content="技術說明文章：一張動漫立繪怎麼用 Nano Banana 3（Flow／Gemini）生成部件，再經過對齊、去背、軟邊、補背景，變成網頁上會呼吸、眨眼、看著你的分層角色。深色夜晚房間配色，有流程圖、分層展示與各效果的對照圖。類似 Live2D 製作筆記、開發日誌。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+/* VOICE  技術筆記：安靜、夜晚、像作品集的製作頁
+   IDEA   一張被拆開攤在桌上的立繪：分層就是主圖，流程是一條車站路線
+   PICTURE 8 個部件並排的拆解圖（全寬），下面一條六站流程
+   COLOUR 深紫夜色 #141018 為底、霧粉 #ff8fc4 為主色、冷白藍 #c8d6ff 為閃電般的輔色
+   TYPE   Noto Sans TC 900 標題 + 400 內文
+   LAYOUT 標題橫跨上方 → 拆解圖全寬 → 流程站 → 各段文字配圖（左文右圖，手機堆疊） */
+:root{color-scheme:dark;--bg:#141018;--panel:#1d1722;--line:#342a3b;--ink:#f3e9f0;--dim:#b3a3b8;--pink:#ff8fc4;--cold:#c8d6ff;--ok:#8fe3b8}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;display:block;border-radius:12px}
+a{color:var(--pink)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px)}
+header{padding:clamp(36px,6vw,80px) 0 24px;background:radial-gradient(900px 420px at 80% -20%,#3b1c35 0%,transparent 70%)}
+h1{font-size:clamp(34px,5.2vw,56px);line-height:1.08;letter-spacing:-.02em;font-weight:900;margin:0 0 16px;text-wrap:balance}
+h1 span{display:block;font-size:.45em;font-weight:700;color:var(--pink);letter-spacing:0;margin-bottom:6px}
+.lede{font-size:18px;max-width:46em;color:var(--ink);margin:0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px;margin:26px 0 0;padding:0;list-style:none}
+.facts li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.facts b{display:block;font-size:24px;font-weight:900;white-space:nowrap}
+.facts span{font-size:13px;color:var(--dim)}
+.hero{margin:28px 0 8px}
+.cap{font-size:13px;color:var(--dim);margin:8px 2px 0}
+.route{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:30px 0 6px;counter-reset:st}
+.stop{position:relative;padding:34px 10px 0 0}
+.stop::before{content:"";position:absolute;left:0;right:0;top:11px;height:4px;background:var(--pink);opacity:.55}
+.stop:first-child::before{left:9px}.stop:last-child::before{right:auto;width:9px}
+.stop::after{content:"";position:absolute;left:0;top:3px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:4px solid var(--pink)}
+.stop b{display:block;font-size:16px}
+.stop span{display:block;font-size:13px;color:var(--dim);line-height:1.5}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:26px}
+nav.scroll a{flex:none;font-size:14px;text-decoration:none;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:6px 14px}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--pink);outline:none}
+section{padding:clamp(30px,4vw,56px) 0;border-bottom:1px solid var(--line)}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:0 0 14px;font-weight:900;letter-spacing:-.01em}
+h3{font-size:17px;margin:22px 0 6px;color:var(--pink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,3vw,44px);align-items:start}
+.two.flip{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+p{margin:0 0 12px;max-width:42em}
+ul.pts{margin:0 0 12px;padding-left:1.2em}
+ul.pts li{margin:4px 0}
+code{font-size:.92em;background:#261d2b;border-radius:5px;padding:1px 6px;overflow-wrap:anywhere}
+.note{border-left:3px solid var(--cold);background:#1a1823;padding:10px 14px;border-radius:0 10px 10px 0;color:var(--ink);font-size:15px;margin:14px 0}
+.note b{color:var(--cold)}
+.scrollx{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:13px}
+td:first-child{white-space:nowrap;font-weight:700}
+.back{display:inline-block;margin-bottom:18px;font-size:14px;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:6px 14px;color:var(--ink)}.back:hover{border-color:var(--pink)}
+footer{padding:36px 0 60px;color:var(--dim);font-size:14px}
+@media(max-width:820px){.two,.two.flip{grid-template-columns:minmax(0,1fr)}.route{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:18px}.stop:nth-child(3)::before{right:auto;width:9px}.stop:nth-child(4)::before{left:9px}}
+@media(max-width:480px){.route{grid-template-columns:repeat(2,minmax(0,1fr))}.stop::before{display:none}}
+@media(prefers-reduced-motion:no-preference){.hero img{animation:rise .8s ease both}@keyframes rise{from{opacity:0;transform:translateY(10px)}}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="back" href="../">← 回到角色</a>
+    <h1><span>Nano Banana 3 拆圖試作</span>一張立繪，拆成會呼吸的網頁角色</h1>
+    <p class="lede">不用 Live2D、不在本機跑模型。部件用 Nano Banana 3（Flow／Gemini App）一張一張生出來，再用自己寫的程式對齊、去背、修邊、補背景，最後在瀏覽器用 Canvas 疊回去：會眨眼、呼吸、看著你，手機上 60 fps。</p>
+    <ul class="facts">
+      <li><b>19 層</b><span>部件與表情補丁</span></li>
+      <li><b>832×1216</b><span>原圖尺寸</span></li>
+      <li><b>2.0 MB</b><span>全部圖片（2 倍解析度）</span></li>
+      <li><b>60 fps</b><span>手機每幀約 1 ms</span></li>
+      <li><b>99.6%</b><span>靜止時和原圖相似度</span></li>
+    </ul>
+    <figure class="hero" style="margin-inline:0">
+      <img src="layers.jpg" alt="同一張立繪拆成背景、後髮、身體、手臂、臉、眼睛、嘴、前髮八層">
+      <figcaption class="cap">主要八層。另外還有眼白、瞳孔、閉眼、張嘴、微笑、半閉眼、開心、呵欠、病嬌用的無光瞳孔等小補丁。</figcaption>
+    </figure>
+    <div class="route">
+      <div class="stop"><b>生圖</b><span>Flow 綠幕單部件、改表情整張</span></div>
+      <div class="stop"><b>對齊</b><span>找回被拉長、位移的位置</span></div>
+      <div class="stop"><b>切部件</b><span>綠幕去背、差異遮罩</span></div>
+      <div class="stop"><b>修邊</b><span>軟邊、去殘色、補背景</span></div>
+      <div class="stop"><b>組裝</b><span>rig.json 描述圖層與動作</span></div>
+      <div class="stop"><b>播放</b><span>Canvas 2D，60 fps</span></div>
+    </div>
+    <nav class="scroll" aria-label="章節">
+      <a href="#gen">生圖</a><a href="#align">對齊</a><a href="#cut">切部件</a><a href="#edge">修邊與背景</a><a href="#play">播放器</a><a href="#mood">氛圍與演出</a><a href="#rules">踩過的坑</a><a href="#hd">升 2 倍</a><a href="#ship">發布</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<section id="gen" class="two">
+  <div>
+    <h2>生圖：一次只要一個部件，背景塗綠</h2>
+    <p>最早打算用 API 一次拆多層，後來改成在 Flow 和 Gemini App 手動生成，不用金鑰、每天有免費額度。實測下來有三個特性，整套流程都是繞著它們設計的：</p>
+    <ul class="pts">
+      <li><b>不給透明背景</b>：回來的是整張不透明圖。所以每個部件都要求「其他東西換成純綠 #00FF00」，我們自己去背。</li>
+      <li><b>會被拉成 9:16</b>：832×1216 的原圖回來變成 1449×2576，寬高放大倍數不同。</li>
+      <li><b>單部件會重新構圖</b>：只留後髮時，後髮可能被搬到畫面中間、縮放也變了。</li>
+    </ul>
+    <p>表情（閉眼、張嘴、微笑、呵欠）則不切部件，而是請它「只改表情，其他都不動」，生一整張圖，再用差異把改到的地方取出來。</p>
+  </div>
+  <figure style="margin:0">
+    <img src="key_hair_front.jpg" alt="原圖、綠幕去背後的前髮、前髮輪廓疊回原圖">
+    <figcaption class="cap">前髮：原圖｜綠幕去背後｜輪廓疊回原圖檢查位置。</figcaption>
+  </figure>
+</section>
+
+<section id="align">
+  <h2>對齊：把被拉長、搬走的部件放回原位</h2>
+  <div class="two">
+    <div>
+      <h3>整張圖：特徵點＋仿射</h3>
+      <p>改表情的整張圖、乾淨背景，用特徵點比對（ORB 或 SIFT）加 RANSAC 算出仿射變換，再反向貼回原圖座標。乾淨背景那張實測 155 組特徵吻合、誤差約 1 像素。</p>
+      <div class="note"><b>坑：</b>只允許等比縮放的模型會「硬湊」出一個 4° 的假旋轉。Flow 的拉長是寬高各自縮放，要用完整仿射。</div>
+    </div>
+    <div>
+      <h3>單部件：搜尋縮放與平移</h3>
+      <p>綠幕部件特徵點太少，改成暴力搜尋：寬、高各自縮放，加上平移，用 FFT 加速，評分是「部件範圍內和原圖的差」。例如後髮找回高×1.159、上移 178 像素。</p>
+      <p>眼睛、嘴這種小東西，再加一個限制：只在原位附近找。</p>
+    </div>
+  </div>
+</section>
+
+<section id="cut" class="two flip">
+  <figure style="margin:0">
+    <img src="expressions.jpg" alt="半閉眼、開心瞇眼、打呵欠三種表情補丁">
+    <figcaption class="cap">表情補丁：只換掉臉上有變的那一小塊，邊緣羽化。</figcaption>
+  </figure>
+  <div>
+    <h2>切部件：看得到的地方永遠用原圖像素</h2>
+    <ul class="pts">
+      <li><b>綠幕去背</b>：去綠、去綠色溢色，得到部件遮罩。</li>
+      <li><b>遮罩只決定「誰擁有這個像素」</b>：原圖看得到的地方一律換回原圖像素，AI 畫的內容只用在被擋住、平常看不到的地方。這是靜止時能做到 99.6% 的原因。</li>
+      <li><b>差異遮罩</b>：眼睛＝原圖和閉眼圖不同、且和無五官圖也不同的地方；表情補丁＝和原圖差異大於門檻的區域，經過開閉運算、膨脹、羽化。</li>
+      <li><b>漏掉的髮絲</b>：人物範圍內被分給背景的細髮，改分給 10 像素內最近的人物圖層。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="edge" class="two">
+  <div>
+    <h2>修邊與背景：動起來才看得到的問題</h2>
+    <p>靜止時怎麼拼都完美，一動就露餡。這段花的時間最多。</p>
+    <h3>邊緣</h3>
+    <p>用原圖當導引做 guided filter，得到半透明的軟邊；邊界那一圈的顏色用合成公式反推，把黏在髮絲上的舊背景色去掉。人物外圍的光暈另外分給人物，由內往外漸透明。</p>
+    <h3>背景被擋住的地方</h3>
+    <p>先用 Flow 生一張「把人移除」的乾淨房間，對齊後只拿來填人物後方；Flow 會重畫，色調不完全一樣，所以用「原圖可見背景減掉乾淨背景」的低頻差去校正，交界 40 像素再漸變。最後背景依高度做景深，牆遠較糊、床近較清楚。</p>
+  </div>
+  <figure style="margin:0">
+    <img src="bg_clean_zoom.jpg" alt="舊背景與新乾淨背景在人物移動時的局部對照">
+    <figcaption class="cap">人物往旁邊推 22 像素時露出的背景。上排：AI 補丁；下排：Flow 乾淨背景加色調校正。</figcaption>
+  </figure>
+</section>
+
+<section id="play">
+  <h2>播放器：沒有網格變形，只靠圖層和小幅度</h2>
+  <div class="two">
+    <div>
+      <p>播放器是一支約 1000 行的 JavaScript，純 Canvas 2D、沒有套件。每一幀依 rig.json 由後往前畫：</p>
+      <ul class="pts">
+        <li><b>視差與鏡頭</b>：每層有深度；背景切成 64 條橫條各自視差（牆遠床近）；鏡頭緩慢繞轉、手持微晃，滑鼠、手指、陀螺儀疊加上去。</li>
+        <li><b>胸口呼吸</b>：身體切 6 像素橫條，腰以下不動，越往上抬越多，胸口微寬。</li>
+        <li><b>頭髮物理</b>：彈簧加阻尼，被頭的加速度和歪頭角速度推動，最多 3°。</li>
+        <li><b>眼神</b>：瞳孔畫在小畫布上移動，再用眼眶遮罩裁掉（destination-in），跟著手指看，偶爾自己跳視。</li>
+      </ul>
+    </div>
+    <div>
+      <ul class="pts">
+        <li><b>表情系統</b>：一個疊加層（頭的方向、歪頭、睜眼、臉紅、微笑、開心、呵欠）。摸頭、連點害羞、搖手機嚇到、25 秒沒理會東張西望、50 秒打瞌睡，都是往這個疊加層寫值。</li>
+        <li><b>效能保護</b>：連續 3 秒低於 45 fps 就降一級：降低解析度上限、背景條數減半、灰塵變少。</li>
+        <li><b>安全預設</b>：沒有乾淨分層時，人物和背景的相對位移要壓在 1–2 像素，否則一定出殘影。大幅度動作放在「進階」開關，附警語。</li>
+      </ul>
+      <img src="gaze.jpg" alt="瞳孔跟著手指往不同方向看" style="margin-top:8px">
+    </div>
+  </div>
+</section>
+
+<section id="mood">
+  <h2>氛圍與演出：全部用程式畫，不另外生圖</h2>
+  <div class="two">
+    <div>
+      <ul class="pts">
+        <li><b>開關燈</b>：燈暈用加法混色，關燈用乘法疊一層偏藍夜色，開燈前先閃幾下。</li>
+        <li><b>閃電</b>：每 25–65 秒一次，三段不規則閃；閃的瞬間夜色減八成（房間被照亮），再疊冷色高對比，一秒後遠雷讓畫面微震，她瞄一眼窗外。</li>
+        <li><b>聲音</b>：雨聲、雷聲、音樂盒全部用 Web Audio 即時合成，沒有音檔。</li>
+        <li><b>病嬌</b>：瞳孔換成壓暗去光的版本並縮小、上半臉陰影、頭慢慢歪到很斜、視線鎖定你、下方逐字浮出一句話，最後突然笑。</li>
+        <li><b>地雷模式</b>：粉黑濾鏡、灰塵換小愛心、偶爾故障閃、點擊跳貼紙、訊息泡泡。</li>
+      </ul>
+      <img src="lightning.jpg" alt="關燈時閃電前、閃的瞬間、閃完">
+      <p class="cap">關燈時：閃電前｜閃的瞬間｜閃完。</p>
+    </div>
+    <figure style="margin:0">
+      <img src="yandere_jirai.jpg" alt="平常、病嬌中、病嬌結束突然笑、地雷模式">
+      <figcaption class="cap">平常｜病嬌中｜病嬌結束突然笑｜地雷模式加貼紙與訊息。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="rules">
+  <h2>踩過的坑</h2>
+  <div class="scrollx">
+  <table>
+    <thead><tr><th>現象</th><th>真正原因</th><th>怎麼解</th></tr></thead>
+    <tbody>
+      <tr><td>頭頂一圈殘影</td><td>呼吸以腳底為軸縮放，頭頂離軸遠，上下移了 8 像素，露出背景上殘留的髮緣</td><td>呼吸幅度壓小；髮緣分給人物</td></tr>
+      <tr><td>瀏海和眼睛變雙</td><td>蓋住眼睛的髮絲其實在臉層，前髮層又有擺動，兩者錯開 1–2 像素</td><td>前髮跟臉同深度、擺動幾乎為零；眨眼直接換圖不壓扁</td></tr>
+      <tr><td>頭外圍亮圈</td><td>背景被頭擋住的地方是 AI 補的，亮度和周圍不同</td><td>交界 40 像素只校正低頻，保留紋理；後來換成乾淨背景</td></tr>
+      <tr><td>背景出現方塊</td><td>往內延伸顏色的方法是分塊的</td><td>改成多尺度高斯正規化卷積</td></tr>
+      <tr><td>無瀏海圖不能用</td><td>Flow 順手把眼睛畫大</td><td>瀏海不拆，維持小幅度</td></tr>
+      <tr><td>線上版偶爾全黑</td><td>剛發布時 GitHub 第一次送檔很慢，聲音檔排在主程式前面擋住它</td><td>聲音檔改成非同步載入</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="hd">
+  <h2>升 2 倍：只放大一次，換掉看得到的像素</h2>
+  <div class="two">
+    <div>
+      <p>最後把原圖丟回 Flow 放大一次，回來 1449×2576。同樣用特徵點加完整仿射對齊（742 組吻合、誤差約 1 像素），色調只校正低頻，細節保留放大圖的。</p>
+      <p>每個人物圖層先放大 2 倍，再把「靜止時看得到、而且不在半透明邊緣」的像素換成放大圖，約佔畫面 58%；被擋住的部分維持原部件放大。背景本來就有景深模糊，維持原尺寸。</p>
+    </div>
+    <div>
+      <p>放大圖有兩張可選，第二張的嘴被改開了一點，所以用第一張。不再放大第二次：Flow 輸出尺寸有上限，2 倍已經超過手機需要的像素，每多放大一次臉就多偏離原圖一點。</p>
+      <p>2 倍圖層改存 WebP，全部圖片反而從 2.6 MB 降到 2.0 MB。</p>
+    </div>
+  </div>
+</section>
+
+<section id="ship" class="two">
+  <div>
+    <h2>發布：純靜態，放 GitHub Pages</h2>
+    <p>匯出時只帶網頁檔和部件圖，透明像素的顏色清零讓 PNG 變小，原圖、原始碼、金鑰都不上傳。分享預覽靠固定的 Open Graph 標籤和一張自動產生的 1200×630 封面，不需要後端。</p>
+    <p>每次改完都會用無頭瀏覽器模擬手機跑一次：檢查錯誤、量 fps、截圖對照。</p>
+    <p><a href="../">打開成品 →</a></p>
+  </div>
+  <img src="og.jpg" alt="分享連結時顯示的封面圖">
+</section>
+</main>
+<footer class="wrap">部件、表情與乾淨背景由 Nano Banana 3（Flow／Gemini App）生成；拆解流程、播放器與演出為自行撰寫。</footer>
+</body>
+</html>
