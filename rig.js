@@ -158,6 +158,11 @@
         o.hx = -0.85 * k * sd + 0.5 * bump(t, 1.8, 2.1, 2.5, 2.8) * sd; o.hy = 0.5 * k; o.tilt = -0.8 * k * sd; o.blush = k; o.smile = 0.7 * bump(t, 1.8, 2.1, 2.6, 3.0);
         o.eye = 1 - 0.5 * k;
         if (t > 4.2) reaction = null;
+      } else if (reaction.kind === "glance") {  // 閃電後瞄一眼窗外（左上），眨一下再看回來
+        const k = bump(t, 0.05, 0.3, 1.4, 2.0);
+        o.hx = -0.35 * k; o.hy = -0.2 * k;
+        if (t > 1.5 && t < 1.55) tapBlink = performance.now() / 1000;
+        if (t > 2.1) reaction = null;
       } else if (reaction.kind === "startle") {  // 嚇醒／被搖：頭猛抬、眼睛睜大
         const k = bump(t, 0, 0.08, 0.5, 1.4);
         o.hy = -0.45 * k; o.tilt = 0.3 * k * sd;
@@ -199,11 +204,28 @@
     for (const key in o) act[key] += (o[key] - act[key]) * (key === "eye" ? 1 - Math.exp(-dt * 18) : e);
   }
 
+  // ---------- 閃電：偶爾窗外一閃（兩三下不規則的閃），隔一下遠雷讓畫面微震；她會瞄向窗外 ----------
+  let boltT = -1, nextBolt = performance.now() / 1000 + 18 + Math.random() * 20, boltSeq = null;
+  function lightning() {
+    boltT = performance.now() / 1000;
+    boltSeq = [[0, 0.07, 0.85], [0.13, 0.2, 0.35], [0.26, 0.34, 1]].map(([a, b, v]) => [a, b, v * (0.7 + Math.random() * 0.3)]);
+    nextBolt = boltT + 25 + Math.random() * 40;
+    if (!reaction && !idleShow && Math.random() < 0.6) setTimeout(() => react("glance"), 250);
+  }
+  function boltLevel(now) {
+    if (boltT < 0) return 0;
+    const t = now - boltT;
+    if (t > 1.6) { boltT = -1; return 0; }
+    let v = 0;
+    for (const [a, b, k] of boltSeq) if (t >= a) v = Math.max(v, t < b ? k : k * Math.exp(-(t - b) * 7));
+    return v;
+  }
+
   // 測試用：在主控台 rigDebug.idle("yawn") 直接播某段小劇場
-  window.rigDebug = { idle: k => { idleShow = { kind: k, t0: performance.now() / 1000 }; }, react };
+  window.rigDebug = { idle: k => { idleShow = { kind: k, t0: performance.now() / 1000 }; }, react, lightning: () => lightning() };
 
   // 搖手機：頭髮大甩一下、嚇一跳（Android 直接可用；iOS 跟陀螺儀一起要權限）
-  let lastShake = 0;
+  let lastShake = 0, thunder = 0;
   window.addEventListener("devicemotion", e => {
     const a = e.acceleration || {}, m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
     const now = performance.now() / 1000;
@@ -457,6 +479,7 @@
       rotateAround(cw / 2, ch / 2, (tune.camRollDeg || 0) * params.motion * Math.sin(t * 0.83 + 0.5) * Math.PI / 180);
     }
     // camBase：固定放大一點，讓漂移範圍永遠落在原圖內（不露出外擴的鏡像邊）
+    ctx.translate(thunder * 1.5, thunder * 0.8);           // 遠雷微震
     const iz = 1 + 0.08 * (1 - sstep((performance.now() - introStart) / 3600));   // 開場慢慢拉開
     const z = iz * (tune.camBase || 1) * (1 + (tune.camZoom || 0) * (0.5 + 0.5 * Math.sin(ct * 0.5)));
     scaleAround(cw / 2, ch * 0.3, z, z);
@@ -650,6 +673,10 @@
     mouse.sy += ((auto ? mouse.y : 0) - mouse.sy) * k;
 
     updateAct(performance.now() / 1000, dt);
+    const nowB = performance.now() / 1000;
+    if (rig.weather?.lightning && autoBox.checked && nowB > nextBolt && magicT < 0) lightning();
+    const bolt = boltLevel(nowB), sinceBolt = boltT >= 0 ? nowB - boltT : 9;
+    thunder = sinceBolt > 0.7 && sinceBolt < 1.6 ? Math.sin((sinceBolt - 0.7) * 60) * (1.6 - sinceBolt) * 1.2 : 0;
     breathPh += dt * 2 * Math.PI / (tune.breathPeriod * act.breath);   // 打瞌睡時呼吸變慢變深
     const breathWave = Math.sin(breathPh) * params.breath * (0.85 + 0.15 * act.breath);
     const hairWave = autoT * 2 * Math.PI / tune.hairPeriod;
@@ -663,7 +690,7 @@
     for (const key of ["headX", "headY", "headZ"]) sm[key] += (params[key] - sm[key]) * ks;
     const nowE = performance.now() / 1000;
     if (nowE > sacc.next) { sacc.x = (Math.random() - 0.5) * 0.5; sacc.y = (Math.random() - 0.5) * 0.4; sacc.next = nowE + 1.2 + Math.random() * 2.8; }
-    const ex = Math.max(-1, Math.min(1, mouse.sx * 1.1 + sacc.x - act.hx * 1.4));
+    const ex = Math.max(-1, Math.min(1, mouse.sx * 1.1 + sacc.x + act.hx * 1.4));
     const ey = Math.max(-1, Math.min(1, mouse.sy * 0.8 + sacc.y + act.hy * 0.8));
     const ek = 1 - Math.exp(-dt * 22);                 // 眼睛動得快（跳視），頭動得慢
     eyeLook.x += (ex - eyeLook.x) * ek; eyeLook.y += (ey - eyeLook.y) * ek;
@@ -811,11 +838,23 @@
     drawMagicFront(vx, vy, ct, magic, dt);
     if (lightLevel < 0.999) {
       // 夜色：乘法混色，把整張畫面壓暗並偏藍（月光）
-      const n = (1 - lightLevel) * (1 - 0.45 * magic), dk = rig.ambient?.dark || [70, 82, 130];
+      const n = (1 - lightLevel) * (1 - 0.45 * magic) * (1 - 0.8 * bolt), dk = rig.ambient?.dark || [70, 82, 130];
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "multiply";
       ctx.fillStyle = `rgb(${dk.map(c => Math.round(255 + (c - 255) * n)).join(",")})`;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    if (bolt > 0.01) {
+      const W = rig.canvas[0] * view.s, H = rig.canvas[1] * view.s, L = rig.weather.lightning;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "screen";
+      const g = ctx.createLinearGradient(view.ox + W * (L.from?.[0] ?? 0), view.oy + H * (L.from?.[1] ?? 0), view.ox + W * 0.75, view.oy + H);
+      const a = bolt * (L.amt ?? 0.55) * (1.25 - 0.5 * lightLevel);   // 關燈時更明顯
+      g.addColorStop(0, `rgba(${L.color || "200,214,255"},${a})`); g.addColorStop(0.55, `rgba(${L.color || "200,214,255"},${a * 0.35})`); g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g; ctx.fillRect(view.ox, view.oy, W, H);
+      ctx.globalCompositeOperation = "overlay";              // 冷色、高對比：亮的更亮、暗的留著
+      ctx.fillStyle = `rgba(150,175,255,${bolt * 0.45})`; ctx.fillRect(view.ox, view.oy, W, H);
       ctx.globalCompositeOperation = "source-over";
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
