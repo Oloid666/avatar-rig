@@ -28,7 +28,7 @@
   const msg = document.getElementById("msg");
   const autoBox = document.getElementById("auto");
 
-  let rig = null, tune = null, tuneBase = null, images = {};
+  let rig = null, tune = null, tuneBase = null, images = {}, introStart = performance.now();
   // 預設＝安全幅度（質感優先）；進階「大動作」＝幅度乘 bigK，圖層接縫會比較容易看出來
   let bigMode = localStorage.getItem("rigBig") === "1";
   function applyMode() {
@@ -316,6 +316,15 @@
     const loaded = await Promise.all(rig.parts.map(p => loadImage(base + p.file)));
     rig.parts.forEach((p, i) => { images[p.id] = loaded[i]; });
     resize();
+    introStart = performance.now();
+    lightOn = false; lightLevel = 0.15;                   // 開場先暗，0.7 秒後燈閃一下亮起
+    setTimeout(() => { if (!lightOn) toggleLight(); }, 700);
+    const intro = document.getElementById("intro");
+    if (intro) {
+      intro.querySelector("b").textContent = rig.title || rig.name || charName;
+      setTimeout(() => intro.classList.add("show"), 900);
+      setTimeout(() => intro.classList.remove("show"), 4600);
+    }
     requestAnimationFrame(frame);
   }
 
@@ -335,6 +344,43 @@
     const s = Math.min(w / cw, avail / ch) * (sheet ? 0.98 : 0.94) * dpr;
     viewTarget = { s, ox: (canvas.width - cw * s) / 2, oy: top * dpr + (avail * dpr - ch * s) / 2 };
     if (snap) view = { ...viewTarget };
+    buildDecor();
+  }
+  // 畫面外圍：模糊放大的房間當背板（像音樂 App 的封面背景）＋圖片陰影；圖片上：暗角
+  let backCv = null, vigCv = null, grainCv = null;
+  function buildDecor() {
+    if (!rig || !images[rig.parts[0].id]) return;
+    const W = canvas.width, H = canvas.height, bgIm = images[rig.parts[0].id];
+    backCv = document.createElement("canvas"); backCv.width = W; backCv.height = H;
+    const b = backCv.getContext("2d");
+    const tiny = document.createElement("canvas"); tiny.width = 24; tiny.height = Math.round(24 * bgIm.height / bgIm.width);
+    tiny.getContext("2d").drawImage(bgIm, 0, 0, tiny.width, tiny.height);       // 縮到很小再放大＝便宜的大模糊
+    const sc = Math.max(W / tiny.width, H / tiny.height) * 1.15;
+    b.imageSmoothingQuality = "high";
+    b.drawImage(tiny, (W - tiny.width * sc) / 2, (H - tiny.height * sc) / 2, tiny.width * sc, tiny.height * sc);
+    b.fillStyle = "rgba(14,10,22,0.62)"; b.fillRect(0, 0, W, H);
+    const rw = rig.canvas[0] * viewTarget.s, rh = rig.canvas[1] * viewTarget.s, rad = 14 * (window.devicePixelRatio || 1);
+    b.shadowColor = "rgba(0,0,0,0.6)"; b.shadowBlur = 40 * (window.devicePixelRatio || 1); b.shadowOffsetY = 10;
+    b.fillStyle = "#000"; roundRectPath(b, viewTarget.ox, viewTarget.oy, rw, rh, rad); b.fill();
+    // 暗角
+    vigCv = document.createElement("canvas"); vigCv.width = Math.ceil(rw); vigCv.height = Math.ceil(rh);
+    const v = vigCv.getContext("2d"), g = v.createRadialGradient(rw / 2, rh * 0.42, Math.min(rw, rh) * 0.35, rw / 2, rh * 0.45, Math.hypot(rw, rh) * 0.62);
+    g.addColorStop(0, "rgba(8,5,16,0)"); g.addColorStop(1, `rgba(8,5,16,${rig.decor?.vignette ?? 0.5})`);
+    v.fillStyle = g; v.fillRect(0, 0, rw, rh);
+    // 底片顆粒
+    if (!grainCv) {
+      grainCv = document.createElement("canvas"); grainCv.width = grainCv.height = 160;
+      const gc = grainCv.getContext("2d"), d = gc.createImageData(160, 160);
+      for (let i = 0; i < d.data.length; i += 4) { const n = 128 + (Math.random() - 0.5) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = n; d.data[i + 3] = 255; }
+      gc.putImageData(d, 0, 0);
+    }
+  }
+  function viewMoving() {
+    return viewTarget && (Math.abs(view.s - viewTarget.s) > 1e-3 || Math.abs(view.oy - viewTarget.oy) > 0.5);
+  }
+  function roundRectPath(c, x, y, w, h, r) {
+    c.beginPath();
+    if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h);
   }
   function panelOpenMobile() {
     return panel.classList.contains("open") && window.matchMedia("(max-width: 700px)").matches;
@@ -411,7 +457,8 @@
       rotateAround(cw / 2, ch / 2, (tune.camRollDeg || 0) * params.motion * Math.sin(t * 0.83 + 0.5) * Math.PI / 180);
     }
     // camBase：固定放大一點，讓漂移範圍永遠落在原圖內（不露出外擴的鏡像邊）
-    const z = (tune.camBase || 1) * (1 + (tune.camZoom || 0) * (0.5 + 0.5 * Math.sin(ct * 0.5)));
+    const iz = 1 + 0.08 * (1 - sstep((performance.now() - introStart) / 3600));   // 開場慢慢拉開
+    const z = iz * (tune.camBase || 1) * (1 + (tune.camZoom || 0) * (0.5 + 0.5 * Math.sin(ct * 0.5)));
     scaleAround(cw / 2, ch * 0.3, z, z);
   }
 
@@ -664,9 +711,9 @@
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (backCv && !viewMoving()) ctx.drawImage(backCv, 0, 0);
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(view.ox, view.oy, rig.canvas[0] * view.s, rig.canvas[1] * view.s);
+    roundRectPath(ctx, view.ox, view.oy, rig.canvas[0] * view.s, rig.canvas[1] * view.s, 14 * (window.devicePixelRatio || 1));
     ctx.clip();
 
     for (const p of rig.parts) {
@@ -770,6 +817,20 @@
       ctx.fillStyle = `rgb(${dk.map(c => Math.round(255 + (c - 255) * n)).join(",")})`;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (vigCv) ctx.drawImage(vigCv, view.ox, view.oy, rig.canvas[0] * view.s, rig.canvas[1] * view.s);
+    if (grainCv && !perfLevel && (rig.decor?.grain ?? 0.05) > 0) {
+      ctx.globalCompositeOperation = "overlay"; ctx.globalAlpha = rig.decor?.grain ?? 0.05;
+      const pat = ctx.createPattern(grainCv, "repeat");
+      ctx.translate(Math.random() * 160, Math.random() * 160);
+      ctx.fillStyle = pat; ctx.fillRect(-160, -160, canvas.width + 160, canvas.height + 160);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    }
+    const introT = (performance.now() - introStart) / 1000;
+    if (introT < 1.6) {                                   // 開場：從黑暗中淡入
+      ctx.fillStyle = `rgba(6,4,12,${1 - sstep(introT / 1.6)})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     ctx.restore();
     drawMs += (performance.now() - t0 - drawMs) * 0.1;   // 繪製耗時（平滑），60fps 需 < 16ms
