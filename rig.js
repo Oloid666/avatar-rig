@@ -519,12 +519,12 @@
     if (!mk) { ctx.drawImage(im, ox, oy); return; }
     if (!irisCv) { irisCv = document.createElement("canvas"); irisCv.width = im.width; irisCv.height = im.height; }
     const g = irisCv.getContext("2d"), [gx, gy] = p.gaze || [3, 1.5], k = tune.gazeK || 1;
-    const dx = eyeLook.x * gx * k, dy = eyeLook.y * gy * k, sh = 1 - (p.shrink || 0) * act.yan;
+    const r = p.res || 1, dx = eyeLook.x * gx * k * r, dy = eyeLook.y * gy * k * r, sh = 1 - (p.shrink || 0) * act.yan;
     g.globalCompositeOperation = "copy";
     if (p.centers && sh < 0.995) {          // 瞳孔縮小：左右眼各自以中心縮放
       g.clearRect(0, 0, irisCv.width, irisCv.height); g.globalCompositeOperation = "source-over";
-      const split = (p.centers[0][0] + p.centers[1][0]) / 2;
-      p.centers.forEach(([cx, cy], i) => {
+      const split = (p.centers[0][0] + p.centers[1][0]) / 2 * r;
+      p.centers.map(([cx, cy]) => [cx * r, cy * r]).forEach(([cx, cy], i) => {
         g.save(); g.beginPath(); g.rect(i ? split : 0, 0, i ? irisCv.width - split : split, irisCv.height); g.clip();
         g.translate(cx + dx, cy + dy); g.scale(sh, sh); g.drawImage(im, -cx, -cy); g.restore();
       });
@@ -536,16 +536,18 @@
   }
 
   // 胸口呼吸：身體切橫條，腰以下不動，往上逐漸抬起，胸口那段稍微變寬
-  function drawBody(im, chest, b) {
-    const base = ctx.getTransform(), step = 6, y1 = Math.min(im.height, chest.waist + 40);
+  function drawBody(im, chest, b, k = 1) {
+    // k：圖片解析度倍數（2 倍圖時，外面已 scale(1/k)，這裡的座標都乘 k）
+    const base = ctx.getTransform(), step = 6 * k, y1 = Math.min(im.height, (chest.waist + 40) * k);
+    const cw = chest.waist * k, cyy = chest.y * k, cs = (chest.spread || 90) * k;
     const smooth = t => t * t * (3 - 2 * t);
     for (let y = 0; y < y1; y += step) {
       const yc = y + step / 2;
-      const w = smooth(Math.max(0, Math.min(1, (chest.waist - yc) / (chest.waist - chest.y))));
-      const g = Math.exp(-(((yc - chest.y) / (chest.spread || 90)) ** 2));
+      const w = smooth(Math.max(0, Math.min(1, (cw - yc) / (cw - cyy))));
+      const g = Math.exp(-(((yc - cyy) / cs) ** 2));
       ctx.setTransform(base);
-      ctx.translate(0, -b * chest.lift * w);
-      scaleAround(chest.cx, yc, 1 + b * (chest.swell || 0) * g, 1);
+      ctx.translate(0, -b * chest.lift * w * k);
+      scaleAround(chest.cx * k, yc, 1 + b * (chest.swell || 0) * g, 1);
       ctx.drawImage(im, 0, y, im.width, step + 1, 0, y, im.width, step + 1);
     }
     ctx.setTransform(base);
@@ -924,13 +926,16 @@
         const t = (mouth - MOUTH_OPEN_ABOVE) / (1 - MOUTH_OPEN_ABOVE);
         scaleAround(p.pivot[0], p.pivot[1], 1, 0.5 + 0.5 * t);
       }
-      const [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
-      if (chest && p.group === "body") drawBody(im, chest, breathWave);
+      let [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
+      const res = p.res || 1;               // 2 倍解析度圖層：縮回原大小畫
+      if (res !== 1) { ctx.save(); ctx.translate(ox, oy); ctx.scale(1 / res, 1 / res); ox = oy = 0; }
+      if (chest && p.group === "body") drawBody(im, chest, breathWave, res);
       else if (p.role === "iris") drawIris(p, im, ox, oy);
       else if (p.role === "yanpatch") { ctx.globalAlpha = Math.min(1, act.yan); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else if (p.role === "expr") { ctx.globalAlpha = Math.min(1, exprA); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else if (p.role === "mouth_smile") { ctx.globalAlpha = Math.min(1, act.smile); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else ctx.drawImage(im, ox, oy);
+      if (res !== 1) ctx.restore();
       const Y = rig.yandere;
       if (Y && p.id === Y.after && act.yan > 0.02) {
         const [cx, cy, rx, ry] = Y.shadow;
