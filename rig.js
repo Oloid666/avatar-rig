@@ -122,6 +122,8 @@
       const id = b.dataset.proxy;
       if (id === "light") { b.textContent = lightOn ? "關燈" : "開燈"; }
       if (id === "gyro") { b.textContent = gyroOn ? "陀螺儀 開" : "陀螺儀"; b.classList.toggle("on", gyroOn); }
+      if (id === "sound") { const on = !!(window.RigSound && RigSound.on); b.textContent = on ? "聲音 開" : "聲音"; b.classList.toggle("on", on); }
+      if (id === "jirai") { b.classList.toggle("on", !!jirai); }
     }
   }
   for (const b of document.querySelectorAll("#tools [data-proxy]"))
@@ -137,7 +139,9 @@
 
   // ---------- 反應動畫與待機小劇場 ----------
   // act：疊加在頭部與眼睛上的「演技」偏移，每幀由 updateAct() 算出
-  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0, happy: 0, yawn: 0 };
+  const act = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0, happy: 0, yawn: 0, yan: 0 };
+  let love = 70;
+  function addLove(v) { love = Math.min(100, love + v); }
   let lastInteract = performance.now() / 1000, nextShow = 0, taps = [], reaction = null, idleShow = null, kick = 0;
   function touched() { lastInteract = performance.now() / 1000; if (idleShow && idleShow.kind === "doze") wake(); else idleShow = null; }
   function react(kind) { reaction = { kind, t0: performance.now() / 1000, side: Math.random() < 0.5 ? -1 : 1 }; }
@@ -145,7 +149,7 @@
   const sstep = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
   const bump = (t, a, b, c, d) => sstep((t - a) / (b - a)) * (1 - sstep((t - c) / (d - c)));   // a→b 漸入，c→d 漸出
   function updateAct(now, dt) {
-    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0, happy: 0, yawn: 0 };
+    const o = { hx: 0, hy: 0, tilt: 0, eye: 1, blush: 0, breath: 1, smile: 0, happy: 0, yawn: 0, yan: 0 };
     // 反應
     if (reaction) {
       const t = now - reaction.t0, sd = reaction.side;
@@ -158,6 +162,13 @@
         o.hx = -0.85 * k * sd + 0.5 * bump(t, 1.8, 2.1, 2.5, 2.8) * sd; o.hy = 0.5 * k; o.tilt = -0.8 * k * sd; o.blush = k; o.smile = 0.7 * bump(t, 1.8, 2.1, 2.6, 3.0);
         o.eye = 1 - 0.5 * k;
         if (t > 4.2) reaction = null;
+      } else if (reaction.kind === "yandere") {  // 病嬌：眼睛失去光、瞳孔縮小、上半臉陰影、頭慢慢歪到很斜、死盯著你；最後突然恢復成笑臉
+        const k = bump(t, 0, 0.9, 6.6, 7.6);
+        o.yan = k; o.tilt = 1.45 * sstep(t / 3.5) * (1 - sstep((t - 6.6) / 1)) * reaction.side;
+        o.hy = 0.18 * k; o.hx = mouse.sx * 0.45 * k;
+        o.happy = bump(t, 7.4, 7.7, 8.5, 9.0); o.blush = 0.5 * o.happy;
+        if (t > 0.9 && !reaction.said) { reaction.said = true; whisper(); }
+        if (t > 9) reaction = null;
       } else if (reaction.kind === "glance") {  // 閃電後瞄一眼窗外（左上），眨一下再看回來
         const k = bump(t, 0.05, 0.3, 1.4, 2.0);
         o.hx = -0.35 * k; o.hy = -0.2 * k;
@@ -169,6 +180,9 @@
         if (t > 1.4) reaction = null;
       }
     }
+    // 好感度（愛心條）：慢慢掉，太久沒理她掉得更快；掉到 0 → 病嬌
+    love = Math.max(0, love - dt * (now - lastInteract > 15 ? 1.6 : 0.12));
+    if (love <= 0 && !reaction && magicT < 0) { react("yandere"); love = 40; }
     // 待機小劇場：很久沒人碰 → 東張西望／哼歌搖頭／打瞌睡
     const R = rig.react || {}, idleFor = now - lastInteract;
     if (!idleShow && !reaction && magicT < 0 && autoBox.checked) {
@@ -210,7 +224,9 @@
     boltT = performance.now() / 1000;
     boltSeq = [[0, 0.07, 0.85], [0.13, 0.2, 0.35], [0.26, 0.34, 1]].map(([a, b, v]) => [a, b, v * (0.7 + Math.random() * 0.3)]);
     nextBolt = boltT + 25 + Math.random() * 40;
-    if (!reaction && !idleShow && Math.random() < 0.6) setTimeout(() => react("glance"), 250);
+    if (window.RigSound) RigSound.thunder(0.7 + Math.random() * 0.8, 0.6 + Math.random() * 0.4);
+    if (!lightOn && !reaction && Math.random() < 0.5) setTimeout(() => react("yandere"), 900);
+    else if (!reaction && !idleShow && Math.random() < 0.6) setTimeout(() => react("glance"), 250);
   }
   function boltLevel(now) {
     if (boltT < 0) return 0;
@@ -221,11 +237,67 @@
     return v;
   }
 
+  // ---------- 地雷模式、愛心條、耳語、貼紙、訊息泡泡（DOM 疊在畫面上）----------
+  let jirai = localStorage.getItem("rigJirai") === "1";
+  const loveEl = document.getElementById("love"), whisperEl = document.getElementById("whisper");
+  const stage = document.getElementById("stage");
+  function whisper() {
+    const lines = rig.yandere?.lines || ["……"];
+    const text = lines[Math.floor(Math.random() * lines.length)];
+    if (!whisperEl) return;
+    whisperEl.textContent = ""; whisperEl.classList.add("show");
+    let i = 0;
+    const tick = () => { whisperEl.textContent = text.slice(0, ++i); if (i < text.length) setTimeout(tick, 140 + Math.random() * 90); };
+    tick();
+    setTimeout(() => whisperEl.classList.remove("show"), 5200);
+  }
+  const STICKERS = [
+    '<svg viewBox="0 0 40 40"><path d="M20 34C6 25 5 13 12 10c4-2 7 0 8 3 1-3 4-5 8-3 7 3 6 15-8 24z" fill="#ff8fc4" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>',
+    '<svg viewBox="0 0 40 40"><g transform="rotate(-30 20 20)"><rect x="4" y="13" width="32" height="14" rx="7" fill="#f6d2c4" stroke="#fff" stroke-width="2"/><rect x="14" y="13" width="12" height="14" fill="#ecb9a8"/><circle cx="17" cy="17" r="1" fill="#c98f7d"/><circle cx="23" cy="17" r="1" fill="#c98f7d"/><circle cx="17" cy="23" r="1" fill="#c98f7d"/><circle cx="23" cy="23" r="1" fill="#c98f7d"/></g></svg>',
+    '<svg viewBox="0 0 40 40"><path d="M20 3l4 12 13 5-13 5-4 12-4-12-13-5 13-5z" fill="#fff" stroke="#ff9ed0" stroke-width="2" stroke-linejoin="round"/></svg>',
+    '<svg viewBox="0 0 40 40"><path d="M20 34C6 25 5 13 12 10c4-2 7 0 8 3 1-3 4-5 8-3 7 3 6 15-8 24z" fill="#2a1b2e" stroke="#ff8fc4" stroke-width="2.5" stroke-linejoin="round"/><path d="M20 13l-3 7 4 2-3 7" stroke="#ff8fc4" stroke-width="2" fill="none"/></svg>',
+  ];
+  function sticker(x, y) {
+    const r = stage.getBoundingClientRect(), d = document.createElement("div");
+    d.className = "sticker"; d.innerHTML = STICKERS[Math.floor(Math.random() * STICKERS.length)];
+    d.style.left = `${x - r.left}px`; d.style.top = `${y - r.top}px`;
+    d.style.setProperty("--rot", `${(Math.random() - 0.5) * 50}deg`);
+    stage.appendChild(d); setTimeout(() => d.remove(), 1700);
+  }
+  // 訊息泡泡：地雷模式時偶爾跳出（打字中 → 訊息 → 有時收回）
+  const chatEl = document.getElementById("chat");
+  function chatOnce() {
+    if (!jirai || !chatEl || !rig?.jirai?.messages) return;
+    const lines = rig.jirai.messages, text = lines[Math.floor(Math.random() * lines.length)];
+    const b = document.createElement("div"); b.className = "bubble typing"; b.innerHTML = "<i></i><i></i><i></i>";
+    chatEl.appendChild(b);
+    setTimeout(() => { b.classList.remove("typing"); b.textContent = text; }, 1300);
+    if (Math.random() < 0.35) setTimeout(() => { b.classList.add("recalled"); b.textContent = "訊息已收回"; }, 4200);
+    setTimeout(() => { b.classList.add("out"); setTimeout(() => b.remove(), 600); }, 6200);
+    while (chatEl.children.length > 3) chatEl.firstChild.remove();
+  }
+  (function chatLoop() { setTimeout(() => { chatOnce(); chatLoop(); }, 16000 + Math.random() * 20000); })();
+  function setJirai(v) {
+    jirai = v; localStorage.setItem("rigJirai", v ? "1" : "0");
+    document.body.classList.toggle("jirai", v); syncTools();
+    if (v) setTimeout(chatOnce, 1500);
+  }
+  document.body.classList.toggle("jirai", jirai);
+  const jiraiBtn = document.getElementById("jirai"), soundBtn = document.getElementById("sound"), yanBtn = document.getElementById("yanBtn");
+  if (jiraiBtn) jiraiBtn.addEventListener("click", () => setJirai(!jirai));
+  if (yanBtn) yanBtn.addEventListener("click", () => { touched(); react("yandere"); });
+  if (soundBtn) soundBtn.addEventListener("click", () => {
+    if (!window.RigSound) return;
+    if (RigSound.on) RigSound.stop(); else RigSound.start();
+    syncTools();
+  });
+  function updateLove() { if (loveEl) loveEl.style.setProperty("--love", `${love}%`); }
+
   // 測試用：在主控台 rigDebug.idle("yawn") 直接播某段小劇場
-  window.rigDebug = { idle: k => { idleShow = { kind: k, t0: performance.now() / 1000 }; }, react, lightning: () => lightning() };
+  window.rigDebug = { yandere: () => react("yandere"), love: v => { love = v; }, idle: k => { idleShow = { kind: k, t0: performance.now() / 1000 }; }, react, lightning: () => lightning() };
 
   // 搖手機：頭髮大甩一下、嚇一跳（Android 直接可用；iOS 跟陀螺儀一起要權限）
-  let lastShake = 0, thunder = 0;
+  let lastShake = 0, thunder = 0, glitchT = -9, nextGlitch = 0;
   window.addEventListener("devicemotion", e => {
     const a = e.acceleration || {}, m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
     const now = performance.now() / 1000;
@@ -233,6 +305,7 @@
   });
 
   // 點一下：點到燈＝開關燈，點別的地方＝眨眼
+  let flickT = -9, nextFlick = performance.now() / 1000 + 20;
   let lightOn = true, lightLevel = 1, switchT = -1, tapBlink = -1, down = null;
   const lightBtn = document.getElementById("light");
   function toggleLight() {
@@ -275,10 +348,13 @@
     if (hit) { toggleLight(); return; }
     if (reaction && reaction.kind === "startle" && performance.now() / 1000 - reaction.t0 < 0.8) return;   // 這一下是把她叫醒
     const now = performance.now() / 1000, H = rig.react?.head;
-    taps = taps.filter(t => now - t < 1.6); taps.push(now);
-    if (taps.length >= 3) { react("shy"); taps = []; kick += 2; return; }        // 連點三下＝害羞
-    if (H && Math.hypot(ix - H[0], iy - H[1]) < H[2]) { react("pat"); kick += 1.5; return; }  // 點頭＝摸頭
-    tapBlink = now; kick += 1;
+    if (jirai) sticker(e.clientX, e.clientY);
+    taps = taps.filter(t => now - t < 2.5); taps.push(now);
+    if (taps.length >= 6 && magicT < 0) { react("yandere"); taps = []; return; }   // 點太多下＝病嬌
+    if (taps.length === 3 && now - taps[0] < 1.6) { react("shy"); kick += 2; addLove(6); return; }  // 連點三下＝害羞
+    if (taps.length > 3) { kick += 1; return; }
+    if (H && Math.hypot(ix - H[0], iy - H[1]) < H[2]) { react("pat"); kick += 1.5; addLove(14); return; }  // 點頭＝摸頭
+    tapBlink = now; kick += 1; addLove(2);
   });
 
   window.addEventListener("pointermove", e => {
@@ -411,6 +487,7 @@
 
   // ---------- 動畫 ----------
   function blinkFactor() {
+    if (act.yan > 0.3) return 1;            // 病嬌：瞪著你，不眨眼
     if (tapBlink >= 0) {
       const p = (performance.now() / 1000 - tapBlink) * 1000 / tune.blinkMs;
       if (p < 1) return Math.abs(1 - 2 * p);
@@ -442,11 +519,20 @@
     if (!mk) { ctx.drawImage(im, ox, oy); return; }
     if (!irisCv) { irisCv = document.createElement("canvas"); irisCv.width = im.width; irisCv.height = im.height; }
     const g = irisCv.getContext("2d"), [gx, gy] = p.gaze || [3, 1.5], k = tune.gazeK || 1;
+    const dx = eyeLook.x * gx * k, dy = eyeLook.y * gy * k, sh = 1 - (p.shrink || 0) * act.yan;
     g.globalCompositeOperation = "copy";
-    g.drawImage(im, eyeLook.x * gx * k, eyeLook.y * gy * k);
+    if (p.centers && sh < 0.995) {          // 瞳孔縮小：左右眼各自以中心縮放
+      g.clearRect(0, 0, irisCv.width, irisCv.height); g.globalCompositeOperation = "source-over";
+      const split = (p.centers[0][0] + p.centers[1][0]) / 2;
+      p.centers.forEach(([cx, cy], i) => {
+        g.save(); g.beginPath(); g.rect(i ? split : 0, 0, i ? irisCv.width - split : split, irisCv.height); g.clip();
+        g.translate(cx + dx, cy + dy); g.scale(sh, sh); g.drawImage(im, -cx, -cy); g.restore();
+      });
+    } else g.drawImage(im, dx, dy);
     g.globalCompositeOperation = "destination-in";
     g.drawImage(mk, 0, 0);
-    ctx.drawImage(irisCv, ox, oy);
+    if (p.yan) { ctx.globalAlpha = Math.min(1, act.yan); ctx.drawImage(irisCv, ox, oy); ctx.globalAlpha = 1; }
+    else ctx.drawImage(irisCv, ox, oy);
   }
 
   // 胸口呼吸：身體切橫條，腰以下不動，往上逐漸抬起，胸口那段稍微變寬
@@ -496,7 +582,7 @@
     const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
     return sm((t - 0.9) / 1.2) * (1 - sm((t - 7) / 2));
   }
-  function startMagic() { touched(); if (magicT < 0) { magicT = autoT; ribbons = null; } }
+  function startMagic() { touched(); addLove(8); if (magicT < 0) { magicT = autoT; ribbons = null; } }
   function magicCircle(R, color) {          // 預先畫成一張圖，每幀只旋轉貼上
     if (circleCv) return circleCv;
     const S = Math.ceil(R * 2.2), c = document.createElement("canvas"); c.width = c.height = S;
@@ -590,6 +676,16 @@
     c.fillStyle = g; c.fillRect(0, 0, 32, 32);
     return dot;
   }
+  let heartCv = null;
+  function heartSprite() {
+    if (heartCv) return heartCv;
+    heartCv = document.createElement("canvas"); heartCv.width = heartCv.height = 32;
+    const c = heartCv.getContext("2d");
+    c.shadowColor = "rgba(255,120,190,1)"; c.shadowBlur = 6; c.fillStyle = "rgba(255,170,215,1)";
+    c.beginPath(); c.moveTo(16, 26); c.bezierCurveTo(4, 18, 5, 8, 11, 8); c.bezierCurveTo(14, 8, 16, 10, 16, 12);
+    c.bezierCurveTo(16, 10, 18, 8, 21, 8); c.bezierCurveTo(27, 8, 28, 18, 16, 26); c.fill();
+    return heartCv;
+  }
   function drawAmbient(bgPart, vx, vy, ct, dt) {
     const amb = rig.ambient, k = params.ambient;
     if (!amb || k <= 0) return;
@@ -625,7 +721,8 @@
         const d = -0.5 + q.z * 0.6;   // 灰塵在牆和人物之間
         const px = q.x + vx * tune.parallax * d, py = q.y + vy * tune.parallax * d * 0.6;
         ctx.globalAlpha = Math.max(0, (0.25 + 0.25 * Math.sin(t * 1.7 + q.ph)) * k * (D.alpha || 0.6));
-        ctx.drawImage(dotSprite(D.color), px - q.r * 2.5, py - q.r * 2.5, q.r * 5, q.r * 5);
+        if (jirai) ctx.drawImage(heartSprite(), px - q.r * 2.2, py - q.r * 2.2, q.r * 4.4, q.r * 4.4);
+        else ctx.drawImage(dotSprite(D.color), px - q.r * 2.5, py - q.r * 2.5, q.r * 5, q.r * 5);
       }
       ctx.globalAlpha = 1;
     }
@@ -690,7 +787,8 @@
     for (const key of ["headX", "headY", "headZ"]) sm[key] += (params[key] - sm[key]) * ks;
     const nowE = performance.now() / 1000;
     if (nowE > sacc.next) { sacc.x = (Math.random() - 0.5) * 0.5; sacc.y = (Math.random() - 0.5) * 0.4; sacc.next = nowE + 1.2 + Math.random() * 2.8; }
-    const ex = Math.max(-1, Math.min(1, mouse.sx * 1.1 + sacc.x + act.hx * 1.4));
+    const lock = act.yan, trem = lock > 0.3 ? (Math.random() - 0.5) * 0.12 : 0;
+    const ex = Math.max(-1, Math.min(1, (mouse.sx * 1.1 + (sacc.x + act.hx * 1.4) * (1 - lock)) + trem));
     const ey = Math.max(-1, Math.min(1, mouse.sy * 0.8 + sacc.y + act.hy * 0.8));
     const ek = 1 - Math.exp(-dt * 22);                 // 眼睛動得快（跳視），頭動得慢
     eyeLook.x += (ex - eyeLook.x) * ek; eyeLook.y += (ey - eyeLook.y) * ek;
@@ -727,7 +825,12 @@
       target = seq.find(([end]) => sinceSwitch < end)[1];
       rate = 22;
     }
+    if (lightOn && nowS > nextFlick) { flickT = nowS; nextFlick = nowS + 14 + Math.random() * 26; }
+    if (lightOn && nowS - flickT < 0.35) { target *= (nowS - flickT) % 0.12 < 0.05 ? 0.45 : 0.85; rate = 30; }
+    if (act.yan > 0.3 && lightOn) { target *= 0.75 + 0.25 * Math.random(); rate = 12; }   // 病嬌時燈不安定
     lightLevel += (target - lightLevel) * (1 - Math.exp(-dt * rate));
+    if (window.RigSound) RigSound.mood(1 - lightLevel, act.yan);
+    updateLove();
     const [hpx, hpy] = rig.headPivot;
     const [bpx, bpy] = rig.bodyPivot;
     // 鏡頭繞場景慢慢轉（camOrbit）：和滑鼠視差相加，近的東西移得多、遠的移得少
@@ -756,7 +859,8 @@
               : p.expr === "happy" ? act.happy : p.expr === "yawn" ? act.yawn : 0;
         if (exprA < 0.02) continue;
       }
-      if ((p.role === "eye_white" || p.role === "iris") && eye < EYE_CLOSED_BELOW) continue;
+      if ((p.role === "eye_white" || p.role === "iris" || p.role === "yanpatch") && eye < EYE_CLOSED_BELOW) continue;
+      if ((p.yan || p.role === "yanpatch") && act.yan < 0.02) continue;
       if (p.role === "mouth_smile" && (act.smile < 0.02 || mouth > MOUTH_OPEN_ABOVE)) continue;
       if (p.role === "mouth_closed" && mouth >  MOUTH_OPEN_ABOVE) continue;
 
@@ -823,9 +927,19 @@
       const [ox, oy] = p.offset || [0, 0];   // 例如背景四邊外擴：offset=[-24,-24]
       if (chest && p.group === "body") drawBody(im, chest, breathWave);
       else if (p.role === "iris") drawIris(p, im, ox, oy);
+      else if (p.role === "yanpatch") { ctx.globalAlpha = Math.min(1, act.yan); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else if (p.role === "expr") { ctx.globalAlpha = Math.min(1, exprA); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else if (p.role === "mouth_smile") { ctx.globalAlpha = Math.min(1, act.smile); ctx.drawImage(im, ox, oy); ctx.globalAlpha = 1; }
       else ctx.drawImage(im, ox, oy);
+      const Y = rig.yandere;
+      if (Y && p.id === Y.after && act.yan > 0.02) {
+        const [cx, cy, rx, ry] = Y.shadow;
+        ctx.save(); ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.clip();
+        const g = ctx.createLinearGradient(0, cy - ry, 0, Y.shadowEnd);
+        g.addColorStop(0, `rgba(25,8,35,${0.85 * act.yan})`); g.addColorStop(0.65, `rgba(40,10,50,${0.55 * act.yan})`); g.addColorStop(1, "rgba(40,10,50,0)");
+        ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = g; ctx.fillRect(cx - rx, cy - ry, rx * 2, Y.shadowEnd - cy + ry);
+        ctx.restore();
+      }
       if (p.role && p.role.startsWith("mouth") && act.blush > 0.01 && rig.react?.cheeks) {
         const r = rig.react.blushR || 26;
         for (const [cx, cy] of rig.react.cheeks) {
@@ -843,6 +957,19 @@
       ctx.globalCompositeOperation = "multiply";
       ctx.fillStyle = `rgb(${dk.map(c => Math.round(255 + (c - 255) * n)).join(",")})`;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    if (jirai || act.yan > 0.02) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const W = rig.canvas[0] * view.s, H = rig.canvas[1] * view.s;
+      if (jirai) {                               // 地雷：粉黑色調（柔光粉＋壓一點紫）
+        ctx.globalCompositeOperation = "soft-light"; ctx.fillStyle = "rgba(255,105,180,0.42)"; ctx.fillRect(view.ox, view.oy, W, H);
+        ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = "rgb(236,214,238)"; ctx.fillRect(view.ox, view.oy, W, H);
+      }
+      if (act.yan > 0.02) {                      // 病嬌：暗紅紫、四周壓暗
+        ctx.globalCompositeOperation = "multiply";
+        ctx.fillStyle = `rgba(150,60,110,${0.45 * act.yan})`; ctx.fillRect(view.ox, view.oy, W, H);
+      }
       ctx.globalCompositeOperation = "source-over";
     }
     if (bolt > 0.01) {
@@ -865,6 +992,19 @@
       ctx.translate(Math.random() * 160, Math.random() * 160);
       ctx.fillStyle = pat; ctx.fillRect(-160, -160, canvas.width + 160, canvas.height + 160);
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    }
+    // 故障閃：地雷模式偶爾、病嬌開始時一次——把畫面切成幾條橫帶錯開，再疊一層錯位的紅藍
+    const gnow = performance.now() / 1000;
+    if ((jirai || act.yan > 0.5) && gnow > nextGlitch) { glitchT = gnow; nextGlitch = gnow + (act.yan > 0.5 ? 2.5 + Math.random() * 3 : 6 + Math.random() * 9); }
+    if (gnow - glitchT < 0.18 && !perfLevel) {
+      const W = rig.canvas[0] * view.s, H = rig.canvas[1] * view.s;
+      for (let i = 0; i < 5; i++) {
+        const y = view.oy + Math.random() * H, h = 4 + Math.random() * 26, d = (Math.random() - 0.5) * 30;
+        ctx.drawImage(canvas, view.ox, y, W, h, view.ox + d, y, W, h);
+      }
+      ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.18;
+      ctx.drawImage(canvas, view.ox, view.oy, W, H, view.ox + 4, view.oy, W, H);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     }
     const introT = (performance.now() - introStart) / 1000;
     if (introT < 1.6) {                                   // 開場：從黑暗中淡入

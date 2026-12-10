@@ -14,11 +14,16 @@
   <!-- 手機用：浮動工具列＋提示 -->
   <nav id="tools">
     <button data-proxy="light">燈</button>
+    <button data-proxy="sound">聲音</button>
+    <button data-proxy="jirai">地雷</button>
     <button data-proxy="magic">魔法</button>
     <button data-proxy="gyro">陀螺儀</button>
     <button id="tPanel">調整</button>
   </nav>
   <div id="toast"></div>
+  <div id="love" title="好感度"><svg viewBox="0 0 40 40"><defs><clipPath id="hc"><path d="M20 34C6 25 5 13 12 10c4-2 7 0 8 3 1-3 4-5 8-3 7 3 6 15-8 24z"/></clipPath></defs><path d="M20 34C6 25 5 13 12 10c4-2 7 0 8 3 1-3 4-5 8-3 7 3 6 15-8 24z" fill="rgba(0,0,0,.35)" stroke="rgba(255,255,255,.5)" stroke-width="2"/><g clip-path="url(#hc)"><rect class="fill" x="0" y="0" width="40" height="40" fill="#ff7fb8"/></g></svg></div>
+  <div id="whisper"></div>
+  <div id="chat"></div>
   <div id="intro"><b></b><span>點她、拖曳畫面、搖一搖手機</span></div>
 </main>
 <aside id="panel">
@@ -38,6 +43,9 @@
 
   <button id="light">關燈</button>
   <button id="magic">施放魔法</button>
+  <button id="sound">聲音（雨、雷、音樂盒）</button>
+  <button id="jirai">地雷模式</button>
+  <button id="yanBtn">病嬌（試看）</button>
   <button id="gyro">開啟陀螺儀</button>
   <div id="gyroMsg" class="sub"></div>
   <label class="toggle adv"><input type="checkbox" id="big"><span>進階：大動作</span></label>
@@ -45,7 +53,8 @@
   <button id="reset">重設</button>
   <footer><span id="fps">-- fps</span> · <span id="ver">本機</span></footer>
 </aside>
-<script>window.RIG_ASSETS="assets/";window.RIG_DEFAULT="girl01";window.RIG_VERSION="12/10 14:41";window.RIG_HOME="https://oloid666.github.io/avatar-rig/";</script>
+<script src="sound.js"></script>
+<script>window.RIG_ASSETS="assets/";window.RIG_DEFAULT="girl01";window.RIG_VERSION="12/10 14:53";window.RIG_HOME="https://oloid666.github.io/avatar-rig/";</script>
 <script src="rig.js"></script>
 </body>
 </html>

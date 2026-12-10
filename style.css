@@ -74,3 +74,36 @@ footer { margin-top: auto; color: var(--dim); font-size: 12px; }
   footer { margin-top: 2px; font-size: 11px; }
   #light, #gyro, #magic { display: none; }       /* 手機上這兩顆在頂部工具列 */
 }
+
+/* 好感度愛心、病嬌耳語、地雷貼紙與訊息泡泡 */
+#love { position: absolute; left: 12px; top: calc(env(safe-area-inset-top) + 12px); width: 34px; height: 34px; z-index: 3;
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,.5)); pointer-events: none; }
+#love .fill { transform-box: fill-box; transform: translateY(calc(100% - var(--love, 70%))); transition: transform .6s ease; }
+#whisper { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%); z-index: 3; pointer-events: none; white-space: nowrap;
+  font-size: 19px; letter-spacing: .22em; color: #ffd0e4; opacity: 0; transition: opacity .8s;
+  text-shadow: 0 0 10px rgba(255,60,140,.9), 0 0 24px rgba(160,0,70,.8); }
+#whisper.show { opacity: 1; }
+.sticker { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; z-index: 3; pointer-events: none;
+  animation: pop 1.7s cubic-bezier(.2,1.6,.4,1) forwards; filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
+.sticker svg { width: 100%; height: 100%; }
+@keyframes pop { 0% { transform: scale(0) rotate(var(--rot)); opacity: 1; } 18% { transform: scale(1.15) rotate(var(--rot)); }
+  30% { transform: scale(1) rotate(var(--rot)); } 75% { opacity: 1; } 100% { transform: translateY(-26px) scale(.9) rotate(var(--rot)); opacity: 0; } }
+#chat { position: absolute; left: 12px; top: calc(env(safe-area-inset-top) + 58px); z-index: 3; display: flex; flex-direction: column; gap: 6px;
+  pointer-events: none; max-width: 62%; }
+.bubble { align-self: flex-start; background: rgba(255,240,248,.92); color: #3a1830; font-size: 13px; padding: 7px 12px;
+  border-radius: 16px 16px 16px 4px; box-shadow: 0 3px 10px rgba(0,0,0,.35); animation: bin .35s ease; transition: opacity .5s, transform .5s; }
+.bubble.typing { display: flex; gap: 4px; padding: 10px 12px; }
+.bubble.typing i { width: 6px; height: 6px; border-radius: 50%; background: #d77aa6; animation: dot 1s infinite; }
+.bubble.typing i:nth-child(2) { animation-delay: .15s; } .bubble.typing i:nth-child(3) { animation-delay: .3s; }
+.bubble.recalled { background: rgba(40,30,45,.8); color: #b9a8c4; font-style: italic; }
+.bubble.out { opacity: 0; transform: translateY(-8px); }
+@keyframes bin { from { opacity: 0; transform: translateY(8px) scale(.9); } }
+@keyframes dot { 50% { transform: translateY(-3px); opacity: .5; } }
+body.jirai #tools button { border-color: rgba(255,140,200,.45); }
+body.jirai #tools button.on, #tools button[data-proxy="jirai"].on { color: #ff9fcd; border-color: #ff9fcd; }
+@media (max-width: 700px) {
+  #tools { gap: 5px; right: 8px; }
+  #tools button { padding: 6px 9px; font-size: 13px; min-height: 36px; }
+  #love { top: calc(env(safe-area-inset-top) + 64px); }
+  #chat { top: calc(env(safe-area-inset-top) + 108px); }
+}
